@@ -198,6 +198,8 @@ docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" lemon_
 
 **构建很慢或下载失败**：首次构建需要从 Docker Hub、Gradle、Maven Central、npm 下载内容。国内网络可以为 Docker 配置镜像加速，前端使用 `NPM_REGISTRY=https://registry.npmmirror.com`；也可以在网络通畅的机器上用 `build.sh` 构建并推送到私有镜像仓库。
 
+**很多页面提示「系统繁忙」、中文显示为乱码**：MySQL 容器只在第一次启动时执行 `init.sql`，先用 `docker compose logs mysql | grep ERROR` 检查初始化是否中断。出现 `ERROR 1406 (22001) ... Data too long for column` 说明使用的是 2026-12-01 之前的 `init.sql`：镜像里的 mysql 客户端按 latin1 读取脚本，中文被存成乱码，较长的中文字段超长导致脚本中断。更新代码后执行 `docker compose down -v && docker compose up -d --build` 重新初始化（会清空数据库）。
+
 **后端一直不是 healthy**：用 `docker compose logs backend` 查看日志。常见原因是 `.env` 中的 `JWT_SECRET` 少于 32 字节，或修改过数据库密码导致与数据卷中的不一致。
 
 **打印的 PDF 中文排版异常**：确认使用的是 `docker/backend.Dockerfile` 构建的镜像，容器内执行 `docker compose exec backend fc-list :lang=zh` 应有输出。
