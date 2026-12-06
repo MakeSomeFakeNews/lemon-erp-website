@@ -43,6 +43,7 @@ public interface CacheService {
 | `login:captcha:` | 登录验证码 | 验证码答案 | 2 分钟，校验一次作废 | `CaptchaService.CACHE_KEY` |
 | `settings:all` | 系统参数 | 参数设置中修改过的参数 | 12 小时 | `SysConfigService.CACHE_KEY` |
 | `bizrule:` | 业务参数 | 按租户缓存的业务参数（修改过的），key 为 `bizrule:{租户ID}` | 12 小时 | `SysBizRuleService.CACHE_KEY` |
+| `company:` | 企业信息 | 各租户的[企业信息](../guide/company)（`sys_company` 一行：名称、税号、开票信息、纳税人类型、会计制度），key 为 `company:{租户ID}` | 12 小时，保存时清理（立即一次、事务提交后再一次） | `SysCompanyService.CACHE_KEY` |
 | `im:token:` | 第三方集成令牌 | 钉钉、企业微信、飞书应用的 access_token，key 为 `im:token:{租户ID}:{平台}` | 平台返回的有效期减 5 分钟，保存集成配置时清理 | `ImHttp.TOKEN_KEY` |
 | `im:state:` | 第三方授权 | 授权登录 / 绑定的 `State`（租户、平台、用途、用户、登录后进入的页面），key 为 `im:state:{随机数}` | 10 分钟，回调时删除（一次有效） | `SysImAuthService.STATE_KEY` |
 | `tenant:reset:` | 账套初始化 | 正在执行[账套初始化](./tenant#账套初始化)的租户，key 为 `tenant:reset:{租户ID}`，存在期间拒绝本租户登录 | 1 小时，结束时删除 | `TenantResetGuard.KEY` |

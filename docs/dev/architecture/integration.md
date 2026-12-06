@@ -311,7 +311,7 @@ flowchart LR
 
 单据记录 `freight`、`freight_bearer`、`freight_cost`、`carrier_supplier_id`，并发布 `PurchaseFreightEvent`（同一事务）：
 
-- `ScmStockCosts`：采购入库的实时成本单价 = (行不含税金额 + `freight_share`) / 数量；采购退货仍按退货单价冲减（运费不退）；
+- `ScmStockCosts`：采购入库的实时成本单价 = (行不含税金额 + `freight_share`) / 数量（小规模纳税人审核的单据 `tax_in_cost` 按行价税合计 + `freight_share`，见 [企业信息与税务开发](../guide/company#纳税人类型)）；采购退货仍按退货单价冲减（运费不退）；
 - 月末成本核算：`FinCostSourceMapper` 的出入库汇总 `net` 加上 `freight_share`（其他种类为 0），计入采购金额；
 - `FinBillService.onPurchaseFreight` 生成运费应付单（来源 `BillSource.PURCHASE_FREIGHT`，字典 `fin_bill_source`「采购运费」），应付对象为供应商（代垫）或承运商（本公司承担），回写 `ScmTradeDocService.bindFreightBill`（`freight_bill_id`）；凭证：计入存货成本时 借 存货（`FinBillMapper.selectFreightByCategory` 按物料分类汇总 `freight_share`，最后一个分类取差额）/ 贷 应付账款，计入当期费用时 借 `PURCHASE_FREIGHT` 科目（带部门）/ 贷 应付账款-承运商。
 
@@ -360,7 +360,8 @@ Long expense = accountRules.accountId(AccountRole.SALARY_EXPENSE, positionCatego
 - `FinAccountRuleService.accountId(用途[, 维度取值])` 的取值顺序：用途 + 维度取值的设置（物料分类没有单独设置时依次取各级上级分类的设置，`MaterialCategoryTree.lineage`）→ 用途的设置 → 默认科目编码（物料分类同样按最近的上级取预置值；带维度的用途还可以按维度给默认值，如半成品、成品的存货默认为库存商品 1405，低值易耗品为周转材料 1411；生产岗位的工资费用为制造费用 5101，销售岗位为销售费用 6601）；
 - 设置保存在 `fin_account_rule`（按租户），设置的科目必须是启用的末级科目，被设置引用的科目不能删除、不能增加下级；修改只影响之后生成的凭证；
 - 其他模块（hr 工资、pm 项目月结等）同样注入 `FinAccountRuleService` 取科目；新增自动凭证的用途时在 `AccountRole` 中登记，「凭证科目设置」页面自动列出；
-- 科目范围用途（`AccountRole.scope()`，即「指定科目」：库存现金 `CASH` 1001、银行存款 `BANK` 1002、其他货币资金 `OTHER_FUNDS` 1012）设置的是一个科目及其全部下级，可以是上级科目，三者须是资产类且不能互相包含（`FinAccountRuleService.checkFundScope`），也可在「会计科目」页面的「指定科目」中设置（同一份设置）：资金账户的入账科目、结算账户校验、现金流量表、资金计划按 `FinAccountService.cashCodes()` / `roleCode(用途)` 识别，资金账户表单的 `AccountSelect` 用 `:roles` 限定可选科目；单据的结算账户选择资金账户（`CashAccountSelect`），出纳日记账、银行对账按资金账户取数，见 [其他收支、调拨与返利开发 - 资金账户](../guide/cash-rebate#资金账户)；Java 代码中不写科目编码，只有报表格式（资产负债表、利润表模板，现金流量表按一级科目归类）按企业会计准则的编码前缀定义。
+- 科目范围用途（`AccountRole.scope()`，即「指定科目」：库存现金 `CASH` 1001、银行存款 `BANK` 1002、其他货币资金 `OTHER_FUNDS` 1012）设置的是一个科目及其全部下级，可以是上级科目，三者须是资产类且不能互相包含（`FinAccountRuleService.checkFundScope`），也可在「会计科目」页面的「指定科目」中设置（同一份设置）：资金账户的入账科目、结算账户校验、现金流量表、资金计划按 `FinAccountService.cashCodes()` / `roleCode(用途)` 识别，资金账户表单的 `AccountSelect` 用 `:roles` 限定可选科目；单据的结算账户选择资金账户（`CashAccountSelect`），出纳日记账、银行对账按资金账户取数，见 [其他收支、调拨与返利开发 - 资金账户](../guide/cash-rebate#资金账户)；Java 代码中不写科目编码，只有报表格式（资产负债表、利润表模板，现金流量表按一级科目归类）按企业会计准则的编码前缀定义；
+- **会计制度**（企业信息，issue #146）：`AccountRole` 的默认科目编码、报表取数科目、页面的费用科目前缀一律按企业会计准则书写，小企业会计准则下由 `fin/model/AccountCodes` 换算（所有者权益、成本、损益类一级编码首位减 1，合同负债 2205 → 预收账款 2203），后端用 `FinAccountService.presetCode / presetCodes`，前端 `AccountSelect` 的 `prefix` 经 `GET /fin/account/preset-codes` 换算；小规模纳税人的应收单税额用 `AccountRole.SMALL_VAT`（222108），见 [企业信息与税务开发](../guide/company)。
 
 凭证分录的辅助核算（部门、客户、供应商、项目、存货）在「会计科目」上设置（`fin_account.aux_items`，可多选，下级默认沿用上级），分录上各占一列（`dept_id`、`customer_id`、`supplier_id`、`project_id`、`material_id`），可同时填写。手工凭证使用设置了辅助核算的科目时对应项目必填；业务生成的凭证按单据自动带出客户、供应商等，不受科目设置约束。「账簿查询 → 辅助核算」（`GET /fin/report/aux`）按维度 + 科目统计本期发生额和期末余额，可传 `keyword` 按辅助核算项目的名称或编码模糊匹配（部门没有编码，只按名称；`FinVoucherEntryMapper.xml` 的 `selectAuxBalance`）。
 
@@ -390,6 +391,7 @@ Long expense = accountRules.accountId(AccountRole.SALARY_EXPENSE, positionCatego
 | `ref.ReferenceChecker` | `ReferenceGuard` | 删除物料、仓库、客户、供应商、用户、部门前检查本模块单据是否引用 | 每个模块一个 `XxxReferenceChecker` + `XxxRefMapper.xml` |
 | `ref.PartnerMergeHandler` | scm（`ScmPartnerMergeService`） | 合并客户 / 供应商时预览本模块的影响范围、检查冲突、迁移本模块的表 | 每个模块一个 `XxxPartnerMergeHandler` + `XxxMergeMapper.xml` |
 | `tenant.TenantInitializer` | system（新建租户） | 新租户基础数据 | `FinTenantInitializer` |
+| `company.AccountingStandardHandler` | system（`SysCompanyService`，保存企业信息时） | 切换会计制度前校验（`checkStandardChange`），校验全部通过后在同一事务中处理（`applyStandardChange`） | `FinAccountTemplateService`（按模板重建科目表） |
 | `rule.BizRuleProvider` | system（`SysBizRuleService`，「业务参数」页面） | 登记本模块按租户配置的业务控制规则 | `ScmBizRules`、`FinBizRules` |
 | `DocNoCatalog`（Bean） | 编码规则页面 | 声明本模块的单据编号类型 | `ScmDocNos` |
 | `FlowBusiness`（Bean） | workflow | 声明本模块接入审批的流程及流程变量 | `ScmFlowBusinesses` |

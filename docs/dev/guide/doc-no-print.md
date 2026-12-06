@@ -82,7 +82,7 @@ public class ScmDocNos {
 
 1. 页面调用 `utils/print.js` 的 `printDocs(doc, 标题, 模板标识)`；
 2. `toPrintDoc` 把页面组装的单据规范化：表头字段、签字栏转为 `{ key, label, value }`，明细行转为「列标题 → 文本」，所有值转为字符串；
-3. 读取当前租户已保存的打印模板（`GET /system/print-template`，首次打印时加载并缓存在前端）；该单据有多份启用的[打印格式](#多份打印格式)时先弹出格式选择，按选中格式的配置套用（只有一份时直接用它）；`applyTemplate` 按模板隐藏、排序、改名表头字段 / 明细列 / 签字栏，设置列宽和公司名称；`layoutOf` 把模板的纸张设置换算为 `layout`（宽、高、页边距 mm，字号 pt，已按纸张方向换算）；
+3. 读取当前租户已保存的打印模板（`GET /system/print-template`，首次打印时加载并缓存在前端）；该单据有多份启用的[打印格式](#多份打印格式)时先弹出格式选择，按选中格式的配置套用（只有一份时直接用它）；`applyTemplate` 按模板隐藏、排序、改名表头字段 / 明细列 / 签字栏，设置列宽和是否显示公司名称（名称由 `defaultCompanyName()` 取自企业信息）；`layoutOf` 把模板的纸张设置换算为 `layout`（宽、高、页边距 mm，字号 pt，已按纸张方向换算）；
 4. `POST /system/print/pdf`，请求体为 `{ type, formatId, title, layout, docs, overlay }`（`PrintRequest`），前端超时 120 秒；
 5. 后端 `modules/system/print/PrintService` 校验、规范化后选择版式：上传了 JRXML 的单据（带 `formatId` 时取该格式的 JRXML）按 JRXML，启用了套打的按套打定位，否则由 `PrintDesigner` 按单据结构和纸张生成默认版式；编译、填充、导出 PDF；
 6. 前端把返回的 PDF 显示在 `components/print/PrintPreview.vue`（挂在 `App.vue` 中的全局预览窗口，使用浏览器内置的 PDF 阅读器），用户点「打印」或「下载 PDF」。
@@ -157,7 +157,7 @@ printDocs({
 
 物料明细的通用列可以用 `materialColumns()`（序号、物料编码、物料名称、规格型号、单位，标题按界面语言、匹配键为中文名称）。
 
-公司名称显示在标题上方，优先级：打印模板通用设置中的公司名称 → SaaS 模式下的租户名称 → 构建时的环境变量 `VITE_COMPANY_NAME` → 默认名称（`print.common.defaultCompany`：中文「柠檬ERP」、英文「Lemon ERP」）；单据模板中关闭「显示公司名称」时不显示。
+公司名称显示在标题上方，取「系统管理 → 企业信息」（`sys_company`，issue #146）的企业名称：当前用户信息 `GET /auth/info` 的 `company`（`SysCompanyService.display()`，名称未填写时已换成租户名称）保存在 `store/user` 的 `company`，`utils/print.js` 的 `defaultCompanyName()` 依次取企业名称 → SaaS 模式下的租户名称 → 构建时的环境变量 `VITE_COMPANY_NAME` → 默认名称（`print.common.defaultCompany`：中文「柠檬ERP」、英文「Lemon ERP」）；小程序（`lemon-mp/src/store/user.js` 的 `companyName`、`pkg-wms/print.js`）同样。单据模板中关闭「显示公司名称」时不显示。原打印模板「通用设置」（模板标识 `_common`，`{ companyName }`）已由升级脚本 `20261206_company_info.sql` 迁移到企业信息并删除，`SysPrintTemplateService` 不再接受保存该标识（`system.error.invalidTemplateKey`），前端去掉了 `COMMON_KEY` 和 `applyTemplate` 的第三个参数。
 
 ### 默认版式
 
@@ -197,7 +197,7 @@ Jasper 报表中的表达式是 Java 代码，在服务器上编译执行。默�
 
 ### 上传 JRXML
 
-需要完全自定义版式（加 Logo、改表格样式、特殊布局）时，在打印模板中点「下载默认模板」，后端按当前配置和示例单据生成默认版式的 JRXML（`POST /system/print/jrxml`），用 Jaspersoft Studio 7 修改后点「上传 JRXML」。之后该单据按上传的 JRXML 打印，模板中的字段、列、纸张配置不再生效（公司名称仍然套用）；删除 JRXML 或「恢复默认」后改回按配置生成。
+需要完全自定义版式（加 Logo、改表格样式、特殊布局）时，在打印模板中点「下载默认模板」，后端按当前配置和示例单据生成默认版式的 JRXML（`POST /system/print/jrxml`），用 Jaspersoft Studio 7 修改后点「上传 JRXML」。之后该单据按上传的 JRXML 打印，模板中的字段、列、纸张配置不再生效（公司名称仍然取企业信息）；删除 JRXML 或「恢复默认」后改回按配置生成。
 
 上传时 `PrintService.validateJrxml` 校验：不超过 1MB、能编译通过（需为 Jaspersoft Studio 7 的 JRXML）。JRXML 保存在 `sys_print_template.jrxml`（按租户），列表查询不读取。
 
@@ -242,14 +242,14 @@ JRXML 中可用的参数与字段：
 
 同一单据可以有多份打印格式（issue #96，如销售出库单的标准格式和只显示数量的发货单），打印时选择。
 
-**数据**：`sys_print_template` 每行一份格式，字段 `name`（格式名称）、`is_default`、`sort`、`status`，唯一键 (`template_key`, `name`, `tenant_id`)；每份格式有自己的 `config`、`jrxml`、`background`。没有任何记录的单据按内置默认版式，新增第一份格式时先把它保存为默认的「标准格式」，所以没有改动的单据与原来完全一样。标签和通用设置（`_common`）只有一份，不能新增格式。
+**数据**：`sys_print_template` 每行一份格式，字段 `name`（格式名称）、`is_default`、`sort`、`status`，唯一键 (`template_key`, `name`, `tenant_id`)；每份格式有自己的 `config`、`jrxml`、`background`。没有任何记录的单据按内置默认版式，新增第一份格式时先把它保存为默认的「标准格式」，所以没有改动的单据与原来完全一样。标签只有一份，不能新增格式。
 
 **后端**（`SysPrintTemplateService`）：
 
 - `GET /system/print-template` 仍返回各单据默认格式的配置；`GET /system/print-template/formats` 返回全部单据格式（含配置），所有登录用户可读，供打印时选择；
 - `POST / PUT / DELETE /system/print-template/formats[/{id}]` 维护格式（沿用 `sys:printTemplate:edit`）。新增时带 `sourceId` 复制该格式的配置、JRXML 和底图；
 - 每个单据有且只有一份默认格式：新增、修改、删除格式都先 `lockByKey`（`SELECT ... FOR UPDATE`）锁定该单据的格式再串行执行，设为默认时其他格式自动取消默认；默认格式不能停用，还有其他格式时不能删除；
-- 按模板标识的接口（保存配置、恢复默认、JRXML 上传 / 下载 / 删除、套打底图）增加可选参数 `formatId`，带时操作该格式，不带时操作默认格式，因此标签、通用设置和已有调用方不受影响；
+- 按模板标识的接口（保存配置、恢复默认、JRXML 上传 / 下载 / 删除、套打底图）增加可选参数 `formatId`，带时操作该格式，不带时操作默认格式，因此标签和已有调用方不受影响；
 - 打印请求带 `formatId` 时，`PrintService` 按它取该格式的 JRXML，不属于该单据或属于其他租户的格式报「打印格式不存在」；配置已由前端套用。
 
 **前端**：
@@ -336,7 +336,7 @@ export const PRINT_TYPES = [
 
 `PRINT_TYPES` 有三个用途：模板设计页按它列出可配置的字段、明细列、签字栏；套打设计器按它列出可定位的内容；`sampleDoc` 按它生成示例单据（3 行明细），用于模板设计页的 PDF 预览和「下载默认模板」。
 
-模板按名称匹配：用户可以隐藏、调整顺序、重命名表头字段、明细列和签字栏，设置明细列宽度（mm），设置纸张、方向、页边距、字号、标题，是否显示公司名称和备注。doc 中有而模板中没有的条目（如之后新增的字段）按默认显示在末尾。模板配置的结构见 `printTemplates.js` 文件头的注释，按租户、按格式保存在 `sys_print_template.config`（JSON，最长 20000 字符），模板标识 `_common` 为通用设置（公司名称）。
+模板按名称匹配：用户可以隐藏、调整顺序、重命名表头字段、明细列和签字栏，设置明细列宽度（mm），设置纸张、方向、页边距、字号、标题，是否显示公司名称和备注。doc 中有而模板中没有的条目（如之后新增的字段）按默认显示在末尾。模板配置的结构见 `printTemplates.js` 文件头的注释，按租户、按格式保存在 `sys_print_template.config`（JSON，最长 20000 字符）；公司名称不在模板中保存，取自企业信息。
 
 ### 示例：打印用车申请
 

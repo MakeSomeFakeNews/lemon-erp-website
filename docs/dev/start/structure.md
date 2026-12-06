@@ -75,6 +75,7 @@ com.lemon.erp.framework
 │                 AiSchema（构造 JSON Schema）、AiToolArgs、AiToolResult
 ├── cache         CacheService 及 Redis / 内存两种实现
 ├── code          DocNoCatalog：模块声明的单据编号类型
+├── company       CompanyProfileProvider、CompanyProfile、TaxpayerType、AccountingStandard、AccountingStandardHandler：企业信息（纳税人类型、会计制度）契约
 ├── config        MyBatis-Plus（含自动填充制单人的 CreateByInnerInterceptor）、Security、JWT、Jackson、异步 / 定时 / 重试、上传目录、静态资源映射；I18nConfig（messageSource、按 Accept-Language 解析语言）
 ├── data          单据开发公共组件：StatusTransitions（按原状态条件流转）、DetailLines（明细行整体替换）、Queries（只取前几条）、SortParam / Sorts / Sort（列头排序的白名单校验）
 ├── demo          演示模式：DemoProperties、DemoModeInterceptor（只读拦截）

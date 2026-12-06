@@ -71,6 +71,7 @@ order: 1
 | `org.UserLookup` | 按 ID 查询登录账号的简要信息（`find`、`require`、`requireActive`、`nameOf`），客户关系、项目校验负责人、成员 | system（`SysUserLookup`） |
 | `org.DeptLookup` | 部门树查询：`selfAndDescendantIds(部门IDs)` 返回各部门自身及全部下级部门的 ID（只查一次部门表），业务模块按「本部门及以下」汇总时使用，如部门预算的执行数与报销预算控制（`FinBudgetService`） | system（`SysDeptLookup`） |
 | `dict.DictLookup` | 按当前租户的字典校验业务字典的取值（`contains`、`check(字典, 值, 字段名称键)`），`options(字典)` 返回启用的取值 → 名称，`extValues(字典)` 返回启用取值的扩展值（见 `dict.DictExtension`） | system（`SysDictService`） |
+| `company.CompanyProfileProvider` | 读取当前租户的企业信息：名称、税号、开票信息、纳税人类型（`smallScale()`）、会计制度（`accountingStandard()`），见 [企业信息与税务开发](../guide/company) | system（`SysCompanyService`） |
 | `finance.PartnerBalanceProvider` | 客户应收余额（信用额度校验） | fin |
 | `finance.ExchangeRateProvider` | 外币记账汇率 | fin（`FinCurrencyService`） |
 | `period.BizPeriodGuard` | 会计期间已结账时禁止新增 / 确认业务单据 | fin（`FinBizPeriodGuard`） |
@@ -80,7 +81,7 @@ order: 1
 
 框架层还提供了不需要业务模块实现、直接注入使用的通用组件，如审批的 `workflow.ApprovalSupport`（基于 `FlowApi`）、`data.StatusTransitions`、`data.DetailLines`、`data.Queries`、`security.datascope.DataScopes`，见 [单据开发公共组件](../guide/doc-components)。
 
-另外还有一类「多实现」的扩展接口，每个业务模块各自实现、由框架或系统模块汇总（`framework/ai` 的 `AiTool`、`AiExtractTarget`、`AiCleanseSource`、`AiReportSource` 由智能模块汇总，见 [AI 能力扩展开发](../guide/ai)）：`TodoProvider`（首页待办）、`JobHandler`（定时任务）、`RecordTypeProvider`（附件与变更历史的业务类型）、`ReferenceChecker`（主数据删除前的引用检查）、`PartnerMergeHandler`（客户 / 供应商合并时迁移本模块的表）、`TenantInitializer`（新租户基础数据）、`TenantDataCleaner`（账套初始化时清理本模块的租户表）、`BizRuleProvider`（业务参数定义）、`DocNoCatalog` Bean（单据编号类型）、`FlowBusiness` Bean（审批流程）。详见 [业务联动](./integration)。
+另外还有一类「多实现」的扩展接口，每个业务模块各自实现、由框架或系统模块汇总（`framework/ai` 的 `AiTool`、`AiExtractTarget`、`AiCleanseSource`、`AiReportSource` 由智能模块汇总，见 [AI 能力扩展开发](../guide/ai)）：`TodoProvider`（首页待办）、`JobHandler`（定时任务）、`RecordTypeProvider`（附件与变更历史的业务类型）、`ReferenceChecker`（主数据删除前的引用检查）、`PartnerMergeHandler`（客户 / 供应商合并时迁移本模块的表）、`TenantInitializer`（新租户基础数据）、`TenantDataCleaner`（账套初始化时清理本模块的租户表）、`AccountingStandardHandler`（切换会计制度时校验并处理本模块数据，如财务重建科目表）、`BizRuleProvider`（业务参数定义）、`DocNoCatalog` Bean（单据编号类型）、`FlowBusiness` Bean（审批流程）。详见 [业务联动](./integration)。
 
 ## 新增模块
 

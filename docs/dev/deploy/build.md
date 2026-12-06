@@ -52,7 +52,7 @@ dist
 - 第三方库按 `vite.config.js` 的 `manualChunks` 拆分为独立的 chunk，便于浏览器长期缓存：`vue`（Vue、Vue Router、Pinia）、`antd`（Ant Design Vue、Day.js）、`icons-core`（图标基础组件及其依赖的颜色库）、`echarts`（只在用到图表的页面加载）、`vendor`（其他）；
 - 图标库（`@ant-design/icons-vue`、`@ant-design/icons-svg`）不放入手动 chunk（`onlyExplicitManualChunks: true`），由 Rollup 按页面的实际引用拆分，避免全量图标进入首屏；图标基础组件和 `@ant-design/colors`、`@ctrl/tinycolor` 单独放在 `icons-core` 中——放进 `antd` 会与图标 chunk 形成循环引用，生产环境加载时颜色常量尚未初始化而报错。调整分包规则后要用 `npm run build` + `npm run preview` 检查生产构建，开发服务器不分包、发现不了这类问题；
 - 前端请求的接口地址固定为相对路径 `/api`，部署时由 Nginx 转发，不需要按环境修改；
-- 打印单据上的默认公司名称可以在构建时指定：`VITE_COMPANY_NAME=某某公司 npm run build`（未开启 SaaS、也没有在打印模板中设置公司名称时使用）；
+- 打印单据上的默认公司名称可以在构建时指定：`VITE_COMPANY_NAME=某某公司 npm run build`（「系统管理 → 企业信息」没有填写企业名称、又未开启 SaaS 时使用）；
 - 路由使用 HTML5 History 模式，部署在域名根路径下，Nginx 需要把未知路径回退到 `index.html`。
 
 ## 微信小程序

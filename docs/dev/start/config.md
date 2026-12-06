@@ -50,7 +50,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 
 | 环境变量 | 说明 |
 | --- | --- |
-| `VITE_COMPANY_NAME` | 打印单据上的默认公司名称（未开启 SaaS、打印模板中也没有设置公司名称时使用），默认「柠檬ERP」。在 `npm run build` 时生效，例如 `VITE_COMPANY_NAME=某某公司 npm run build` |
+| `VITE_COMPANY_NAME` | 打印单据上的默认公司名称（「系统管理 → 企业信息」没有填写企业名称、又未开启 SaaS 时使用），默认「柠檬ERP」。在 `npm run build` 时生效，例如 `VITE_COMPANY_NAME=某某公司 npm run build` |
 
 小程序（`lemon-mp`）编译时的环境变量：
 
