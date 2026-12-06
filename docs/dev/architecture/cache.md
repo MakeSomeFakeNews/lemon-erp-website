@@ -45,6 +45,7 @@ public interface CacheService {
 | `bizrule:` | 业务参数 | 按租户缓存的业务参数（修改过的），key 为 `bizrule:{租户ID}` | 12 小时 | `SysBizRuleService.CACHE_KEY` |
 | `im:token:` | 第三方集成令牌 | 钉钉、企业微信、飞书应用的 access_token，key 为 `im:token:{租户ID}:{平台}` | 平台返回的有效期减 5 分钟，保存集成配置时清理 | `ImHttp.TOKEN_KEY` |
 | `im:state:` | 第三方授权 | 授权登录 / 绑定的 `State`（租户、平台、用途、用户、登录后进入的页面），key 为 `im:state:{随机数}` | 10 分钟，回调时删除（一次有效） | `SysImAuthService.STATE_KEY` |
+| `tenant:reset:` | 账套初始化 | 正在执行[账套初始化](./tenant#账套初始化)的租户，key 为 `tenant:reset:{租户ID}`，存在期间拒绝本租户登录 | 1 小时，结束时删除 | `TenantResetGuard.KEY` |
 | `mp:token` | 小程序接口令牌 | 微信小程序的 access_token（发送订阅消息用），所有租户共用一个 | 微信返回的有效期减 5 分钟，令牌失效时重新获取 | `WeChatMiniClient.TOKEN_KEY` |
 | `mp:session:` | 小程序登录会话 | 微信小程序登录过程中暂存的 openid，key 为 `mp:session:{随机数}` | 10 分钟，选择租户或绑定成功后删除 | `SysMiniappAuthService.SESSION_KEY` |
 

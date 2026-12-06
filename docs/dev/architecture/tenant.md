@@ -123,9 +123,74 @@ long total = TenantContext.callIgnore(() -> mapper.selectCount(null));
   1. 开通根部门、租户管理员账号（首次登录需修改密码）；
   2. 从平台复制内置岗位角色，菜单取与套餐的交集；
   3. 按 `@Order` 顺序调用各模块的 `TenantInitializer`，从平台复制基础数据：规格属性及属性值（wms）、会计科目和币种（fin）、班次（hr）、预警规则（bi）、流程模型（workflow，复制为未发布的草稿，审批角色换成新租户中对应的角色）。
-- **租户生命周期**：停用或到期后无法登录，已登录的会话立即失效；删除只删除租户记录，业务数据保留；账号数量达到上限后不能再新增用户或录用开通账号。
+- **租户生命周期**：停用或到期后无法登录，已登录的会话立即失效；删除只删除租户记录，业务数据保留；账号数量达到上限后不能再新增用户或录用开通账号。租户管理员可在「系统管理 → 账套初始化」中清空本租户的业务数据（可连同基础资料）重新开始，租户、账号、套餐不变，见下文 [账套初始化](#账套初始化)。
 
 新模块需要为新租户准备基础数据时，实现 `TenantInitializer`，见 [新租户初始化](../guide/tenant-init)。
+
+## 账套初始化
+
+「系统管理 → 账套初始化」（issue #144，页面 `sys:dataReset:list`，按钮 `sys:dataReset:execute`，前端 `views/system/data-reset/index.vue`，服务 `SysDataResetService`）用于上线前清空本租户试用、测试期间录入的数据，恢复到开通时的状态。用户操作说明见用户手册 [账套初始化](/manual/system/data-reset)。
+
+**授权**：超级管理员拥有全部菜单；包含用户管理的套餐带有该页面，其他租户的管理员随套餐授权；不授给其他内置角色。**只有角色编码为 `admin` 的用户**（平台的超级管理员、租户管理员）能执行，即使把按钮权限分给其他角色也会被拒绝；平台租户也可以执行（单租户模式下就是唯一的账套）；演示模式下禁止（`DemoModeInterceptor` 拦截 POST，服务中再检查一次）。
+
+**两档范围**（`TenantResetScope`）：
+
+| 范围 | 删除 |
+| --- | --- |
+| `BUSINESS` | 单据与流水（采购、销售、库存、生产、质量、凭证与会计期间、往来与收付款、资金、资产卡片与折旧、成本核算、预算、人事业务、商机跟进、项目、BI 事实表、AI 会话）；各项期初（科目期初、期初未达账；期初库存、期初往来、存货期初本身就是出入库单、应收应付单、成本核算记录，一起清除；资金账户的日记账 / 对账单期初清零）；流程实例与审批记录、抄送、站内消息、通知公告；业务单据的附件（含文件）、变更历史、自定义字段值 |
+| `ALL` | 再清基础资料：物料（含图片文件、辅助单位、SKU）、客户、供应商及其价格、门户账号（随客户供应商删除，连同角色关联和绑定）、仓库库位、BOM、工作中心、工厂日历、设备、模具、技术文档、检验方案、职位、员工档案、劳动合同、薪资档案、社保方案、汇率、标准成本、提成规则、根部门以外的部门（用户改到根部门，角色的自定义数据权限去掉这些部门，部门与第三方平台的对应删除），并清空单据号流水（编号从头开始；只清业务时不清，因为物料、客户、供应商的自动编码共用流水表） |
+
+**始终保留**：租户与套餐、内部用户账号、角色与授权、菜单、系统字典和业务字典、系统参数、业务参数、编码规则、打印模板、自定义字段定义、第三方集成配置、会计科目、币种、收支类别、凭证科目设置、资金账户、物料分类、规格属性、价格列、班次、节假日、流程模型和已部署的流程定义、自定义报表与仪表盘、投屏链接、预警规则、AI 设置和 token 用量、操作日志与登录日志。这些「设置类」基础数据不按 `TenantInitializer` 重新复制：单租户模式和平台租户没有可复制的来源，保留租户已调整过的设置也更符合「重新录入业务」的需要。
+
+**二次确认**：页面输入确认文字（SaaS 模式为租户名称，单租户模式为固定文字「确认初始化」/ `RESET`，消息键 `system.text.dataResetConfirmWord`）和本人登录密码，后端校验。
+
+**执行**：
+
+1. `TenantResetGuard` 标记租户正在初始化：同一租户不能并发执行，期间 `TokenService.createToken` 拒绝本租户登录（`framework.error.tenantResetting`），缓存前缀 `tenant:reset:`（已登记到缓存监控），最长 1 小时、结束时删除；
+2. 让本租户除操作人以外的会话下线；
+3. 按 `@Order` 调用各模块的 `TenantDataCleaner`（下游模块在前：AI、BI、项目、客户、人事、财务、生产、供应链、仓库、流程、监控、系统）；
+4. 完成后清除本租户全部用户的权限缓存；结果（各表删除的行数、下线会话数、耗时）返回页面并记入操作日志（`@OperLog` 类型「清空」，密码隐藏），操作日志、登录日志本身不删除。
+
+不包在一个大事务中：每批（`TenantResetContext.BATCH`，2000 行）删除单独提交，避免大表长时间锁表、撑大回滚段；中途失败时重新执行即可从剩余的数据继续（删除是幂等的），多步写入的处理（门户账号、部门调整）各自一个事务。只删当前租户的行：SQL 自带 `tenant_id = 当前租户`，SaaS 模式下租户插件再追加一次，平台共享表、其他租户不受影响。
+
+### 模块实现 TenantDataCleaner
+
+业务模块实现 `framework/tenant/reset/TenantDataCleaner`，只通过本模块的 Mapper 写本模块的表：
+
+- `tables()` 声明本模块**每一张**有 `tenant_id` 的表的处理方式（`TenantTable.business / master / keep / custom`，多组用 `TenantTable.concat` 合并）：`BUSINESS` 两种范围都删除，`MASTER` 只在 `ALL` 时删除，`KEEP` 不删除，`CUSTOM` 由模块在 `clean` 中按条件处理；
+- `clean(context)` 一般为 `context.deleteTables(this, mapper)`。本模块的 `XxxTenantDataMapper extends TenantDataMapper`，XML 中写 `DELETE FROM ${table} WHERE tenant_id = #{tenantId} LIMIT #{limit}`，表名只来自本模块的声明并由 `TenantResetContext` 校验格式；
+- `custom` 的表（如保留根部门、只删门户账号、删除文件、期初清零）在 `clean` 中自行处理，并用 `context.count(表名, 行数)` 记录删除的行数；
+- 附件、变更历史、自定义字段值按业务类型区分：属于基础资料的业务类型在 `masterRecordTypes()` 中返回（`BUSINESS` 范围保留），其他业务类型的一并删除。
+
+```java
+@Component
+@Order(50)
+@RequiredArgsConstructor
+public class HrTenantDataCleaner implements TenantDataCleaner {
+
+    private final HrTenantDataMapper mapper;
+
+    @Override
+    public List<TenantTable> tables() {
+        return TenantTable.concat(
+                TenantTable.business("hr_employee_change", "hr_attendance", "hr_leave", "hr_payroll", "hr_payroll_item" /* ... */),
+                TenantTable.master("hr_position", "hr_employee", "hr_contract", "hr_salary" /* ... */),
+                TenantTable.keep("hr_shift", "hr_holiday"));
+    }
+
+    @Override
+    public Set<String> masterRecordTypes() {
+        return Set.of("hr_employee");   // 员工档案的附件、变更历史在只清业务数据时保留
+    }
+
+    @Override
+    public void clean(TenantResetContext context) {
+        context.deleteTables(this, mapper);
+    }
+}
+```
+
+Flowable 实例由流程模块按 `TENANT_ID_` 经 `RuntimeService.bulkDeleteProcessInstances` / `HistoryService.bulkDeleteHistoricProcessInstances` 分批删除，不直接写 `ACT_*` 表。`DataResetTests.everyTenantTableIsDeclared` 扫描数据库，**新增有 `tenant_id` 的表时必须在所属模块的清理器中声明**，否则测试失败。
 
 ## 工作流
 
@@ -154,6 +219,7 @@ return TenantContext.isPlatform() ? FAIL_KEY + username : FAIL_KEY + TenantConte
 | 缓存键按租户内唯一值作 key 时带上租户 ID | 不同租户可以有同名用户、同编码数据 |
 | 不在自建线程、`@Scheduled` 中访问租户表 | 没有租户上下文会报错 |
 | 新租户需要的基础数据实现 `TenantInitializer` | 新租户开通后即可使用 |
+| 新建有 `tenant_id` 的表，在本模块的 `TenantDataCleaner.tables()` 中声明账套初始化时的处理方式（业务数据 / 基础资料 / 保留 / 自定义） | `DataResetTests.everyTenantTableIsDeclared` 扫描数据库检查，漏声明测试失败 |
 
 `SysOperLogService.clean` 的写法：
 
