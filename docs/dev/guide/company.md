@@ -77,9 +77,9 @@ public interface AccountingStandardHandler {
 - 小企业会计准则没有合同负债，2205 → 预收账款 2203；
 - `AccountCodes.of(制度, 企业会计准则编码)`、`toEnterprise`（逆运算）、`convert(from, to, 编码)`。
 
-后端取预置编码用 `FinAccountService.presetCode / presetCodes`，前端 `AccountSelect` 的 `prefix` 经 `GET /fin/account/preset-codes` 换算；现金流量表按企业会计准则编码归类，执行小企业会计准则时先换算回企业会计准则编码。新增代码中需要写预置科目编码时，按企业会计准则书写并经上述方法换算，不要按制度分别写死。
+后端取预置编码用 `FinAccountService.presetCode / presetCodes`（自动凭证取预置科目用 `presetAccount`：换算后经 `presetLeafCode` 在科目表中依次取存在的编码，后来增加的预置明细科目如 141101 / 141102 在没有建立的租户中沿用上级 1411），前端 `AccountSelect` 的 `prefix` 经 `GET /fin/account/preset-codes` 换算；现金流量表按企业会计准则编码归类，执行小企业会计准则时先换算回企业会计准则编码。新增代码中需要写预置科目编码时，按企业会计准则书写并经上述方法换算，不要按制度分别写死。
 
-**科目模板**：`fin/account-templates/ENTERPRISE.txt`（与 `init.sql` 预置科目一致）和 `SMALL_BUSINESS.txt`，每行 `编码|名称|类别|余额方向|辅助核算`，上级按编码确定。两份模板都包含 222108。集成测试 `CompanyInfoTests` 检查两种制度下全部 `AccountRole` 都能取到科目。
+**科目模板**：`fin/account-templates/ENTERPRISE.txt`（与 `init.sql` 预置科目一致）和 `SMALL_BUSINESS.txt`，每行 `编码|名称|类别|余额方向|辅助核算`，上级按编码确定。两份模板都包含 222108，以及周转材料 1411 下的 141101 包装物、141102 低值易耗品。集成测试 `CompanyInfoTests` 检查两种制度下全部 `AccountRole` 都能取到科目。
 
 **切换**（`FinAccountTemplateService` 实现 `AccountingStandardHandler`）：
 
