@@ -82,7 +82,7 @@ return FlowBusiness.of("fin_expense", "fin.label.expenseClaimApproval",
 ```
 
 - 流程详情（`InstanceDetail`）返回 `recordType`、`recordId`（业务标识去掉 `ApprovalFlow.keyPrefix()`，`FlowBusiness.recordId(businessKey)`，格式不符时为 null，不展示）；Web 端 `InstanceDetailDrawer` 在「业务信息」下方用 `<AttachmentPanel thumbnails silent>` 只读展示，小程序审批详情（`pkg-approval/detail.vue`，`utils/attachment.js`）有附件时显示「附件」卡片，图片缩略图点击预览、其他文件 `uni.openDocument` 打开；
-- 参与过该单据审批流程的人（发起人、审批人、转交或处理过的人、抄送人、有 `wf:instance:list` 的人，与流程详情的查看范围一致）没有单据的查看权限时，系统模块经 `FlowApi.isParticipant(recordType, recordId)` 判断后允许查看、下载附件，不套数据权限规则；不能上传、删除、修改备注；
+- 参与过该单据审批流程的人（发起人、审批人、转交或处理过的人、抄送人、有 `wf:instance:list` 的人，与流程详情的查看范围一致）按单据的查看权限和数据权限校验不通过时（没有查看权限，或单据不在数据权限范围内），系统模块经 `FlowApi.isParticipant(recordType, recordId)` 判断后仍允许查看、下载附件；不能上传、删除、修改备注；
 - 已登记：费用报销 `fin_claim`、员工借款 `fin_loan`、付款单 `fin_payment`、凭证 `fin_voucher`、采购 / 销售订单 `scm_purchase` / `scm_sales`、项目立项 `pm_project`。
 
 ## 2. 提交审批
