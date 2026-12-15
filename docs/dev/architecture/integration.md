@@ -74,6 +74,7 @@ mapper XML 中跨模块的**只读** JOIN（报表、商务智能、首页统计
 | --- | --- | --- | --- |
 | `TradeDocConfirmedEvent` | scm | 采购入库 / 退货、销售出库 / 退货确认（库存已更新） | fin 生成应付 / 应收单；mes 处理委外；scm 登记价格记忆（`ScmPriceMemoryService`） |
 | `OrderStatusChangedEvent` | scm | 订单反审核、关闭等状态变化 | mes 检查或关闭生产计划；scm 释放库存预留 |
+| `CustomerContactChangedEvent` | scm | 往来单位、CRM 客户表单、导入修改客户资料的联系人 / 联系电话（与保存同一事务） | crm 同步首要联系人（见[客户档案只有一份](#客户档案只有一份)） |
 | `OrderDeletedEvent` | scm | 草稿订单删除 | crm 商机解除对订单的引用；scm 报价、询价、请购解除引用 |
 | `ShipmentShippedEvent` | scm | 物流发运单首次发货 | fin 生成承运商运费应付单（本公司承担借 销售运费，客户承担借 代垫运费），客户承担时另生成代垫运费应收单，见[运费](#运费) |
 | `PurchaseFreightEvent` | scm | 采购入库填写了运费 | fin 生成采购运费应付单（计入存货成本时借 存货，计入当期费用时借 采购运费科目 / 贷 应付账款），见[运费](#运费) |
@@ -169,6 +170,17 @@ flowchart LR
   EX[费用] --> PC
   PB[项目开票] --> AR[应收单]
 ```
+
+#### 客户档案只有一份
+
+issue #158：客户的基本信息——编码、名称、等级、联系人、联系电话、地址、地区、纳税人识别号、网站——只保存在客户主数据 `scm_customer`（「供应链 → 往来单位 → 客户」）；`crm_customer` 只保存 CRM 的经营信息：负责人（为空即在公海）、负责人部门、行业、来源、客户阶段、最近 / 下次跟进时间、领取时间。CRM 的列表、详情、公海、查询条件（含地区）、导出、小程序都 JOIN 主数据读取。
+
+- **写入**：CRM 的客户表单分「基本信息（客户资料）」和「经营信息」两部分。新增时经 `ScmCustomerService.create` 写入主数据（crm 依赖 scm，方向允许），修改时基本信息写回主数据（`ScmCustomerService.update`，变更记录在客户资料的修改历史中，留空即清空），权限沿用 CRM 的规则（负责人本人或 `crm:customer:edit`），不要求往来单位的编辑权限——销售是收集这些信息的人，而且数据只有一份、不会再分叉。信用额度、账期、价格等级、渠道、负责销售等交易条件只在往来单位中维护（`scm:customer:edit`），CRM 表单不提供。往来单位的负责销售（`scm_customer.owner_id`，经销商门户订单的制单人、销售订单默认业务员）与 CRM 负责人（公海、数据权限）用途不同，分别维护。
+- **联系人**：`crm_contact` 是客户的联系人名录（职务、邮箱、微信、生日，商机和工单引用），其中的首要联系人即客户资料的联系人、联系电话。往来单位 / CRM 表单 / 导入修改客户资料的联系人时发布 `scm/event/CustomerContactChangedEvent`（与保存同一事务），`CrmCustomerService.onCustomerContactChanged` 把同名联系人设为首要并更新电话（没有同名的新建，原首要保留为普通联系人；清空时只取消首要标记）；在 CRM 中设为首要、修改首要联系人、删除首要联系人（最早的其他联系人接替，没有时清空）时调用 `ScmCustomerService.syncPrimaryContact` 写回主数据（不再发布事件，避免循环）；首要联系人不能直接取消，把其他联系人设为首要即可更换。
+- **线索转化**：转化时新建客户，公司名称、联系人、电话、地区写入客户资料，联系人成为首要联系人并带上线索的职务、邮箱；地区字典值已停用的不带入，避免转化失败。
+- **部分字段更新**：客户资料中按原值保存的字段（`level`、`contact`、`phone`、`address`、`taxNo`、`website`、`remark`、`region`、`ownerId`）为 `FieldStrategy.ALWAYS`，不能用只填了部分字段的实体 `updateById`（启用 / 停用改为只更新状态，不再清空区域和负责销售）。
+- **多维分析**：销售数据集增加「客户地区」维度（客户主数据的区域，字典 `scm_region`）。
+- 升级脚本 `20261215_customer_master.sql` 把 CRM 的地区、网站合并回主数据后删除这两列，并对齐首要联系人，见 [升级与数据备份](../deploy/upgrade#数据库变更)。
 
 ### 数据分析
 
