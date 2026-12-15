@@ -69,6 +69,22 @@ public class OaFlowBusinesses {
 
 变量名不能使用保留字：`initiator`、`assignee`、`loopCounter`、`execution`、`task`、以 `nrOf` 或 `wf` 开头的名称。
 
+### 单据附件
+
+单据登记了业务记录类型（`RecordTypeProvider`，可挂附件，见 [文件与附件](../architecture/file#登记业务记录类型)）时，可以让流程详情展示单据的附件，审批人据此核对票据、截图（issue #168）：
+
+```java
+// FinFlowBusinesses：费用报销审批
+return FlowBusiness.of("fin_expense", "fin.label.expenseClaimApproval",
+                number("amount", "fin.label.claimAmount"),
+                text("claimNo", "fin.label.claimNo"))
+        .withRecord("fin_claim", FinClaimService.FLOW);   // 单据类型 code + 单据的 ApprovalFlow（取业务标识前缀）
+```
+
+- 流程详情（`InstanceDetail`）返回 `recordType`、`recordId`（业务标识去掉 `ApprovalFlow.keyPrefix()`，`FlowBusiness.recordId(businessKey)`，格式不符时为 null，不展示）；Web 端 `InstanceDetailDrawer` 在「业务信息」下方用 `<AttachmentPanel thumbnails silent>` 只读展示，小程序审批详情（`pkg-approval/detail.vue`，`utils/attachment.js`）有附件时显示「附件」卡片，图片缩略图点击预览、其他文件 `uni.openDocument` 打开；
+- 参与过该单据审批流程的人（发起人、审批人、转交或处理过的人、抄送人、有 `wf:instance:list` 的人，与流程详情的查看范围一致）没有单据的查看权限时，系统模块经 `FlowApi.isParticipant(recordType, recordId)` 判断后允许查看、下载附件，不套数据权限规则；不能上传、删除、修改备注；
+- 已登记：费用报销 `fin_claim`、员工借款 `fin_loan`、付款单 `fin_payment`、凭证 `fin_voucher`、采购 / 销售订单 `scm_purchase` / `scm_sales`、项目立项 `pm_project`。
+
 ## 2. 提交审批
 
 ```java
@@ -288,7 +304,7 @@ function openFlow(record) {
 
 用到的 `oa.car.withdraw`（撤回）、`oa.car.flowRecords`（审批记录）、`oa.car.submittedFlow`（已提交审批）、`oa.car.approved`（已批准）、`oa.car.confirmWithdraw`（确定撤回用车申请「{no}」？）、`oa.car.withdrawn`（已撤回）加到 `locales/zh-CN/oa.js` 和 `en-US/oa.js` 中。`useAction` 的用法见 [前端开发规范](./frontend#单条操作-useaction)。
 
-列表 SQL 中记得查出 `flow_instance_id`。`InstanceDetailDrawer` 显示流程进度、审批记录和业务信息；流程详情只有发起人、审批人、抄送人和有 `wf:instance:list` 权限的用户可以查看。
+列表 SQL 中记得查出 `flow_instance_id`。`InstanceDetailDrawer` 显示流程进度、审批记录和业务信息（登记了单据类型时另显示单据的附件，见[单据附件](#单据附件)）；流程详情只有发起人、审批人、抄送人和有 `wf:instance:list` 权限的用户可以查看。
 
 ## 已接入审批的业务
 

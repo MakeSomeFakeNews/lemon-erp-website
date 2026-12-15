@@ -350,6 +350,7 @@ const ai = useAiPrefill('car-request', (data) => drawer.openCreate(data), () => 
 ```
 
 - 「智能录入」页面识别后跳转到 `/oa/car?ai=car-request`，`useAiPrefill` 在页面挂载时取出结果并打开新增表单；在本页点「AI 识别」则直接打开。识别结果只保存在内存中，刷新即丢弃；
+- 需要把识别用的原始文件保存为附件时（如费用报销的票据图片），`open` 回调的第二个参数是完整的识别结果，`result.files` 为识别用的文件（只在内存中），交给表单的 `<AttachmentPanel deferred :initial-files>`，保存后上传，见 [文件与附件 · 前端](../architecture/file#前端)；
 - 表单字段多、用子页（`<FormDrawer page>`）或独立表单组件时，把 `ai` 作为 prop 传进去，在组件中使用 `ai.cls(...)`；有明细行时参考 `components/scm/OrderForm.vue`（匹配不上的物料在选择框下显示识别出的原文）；
 - 在前端语言包 `locales/zh-CN/ai.js`、`en-US/ai.js` 的 `extract.field` 中补充 schema 字段的名称（`useDate`、`carType`、`destination`、`passengers`、`purpose`），识别结果预览中显示为中文 / 英文，没有登记的直接显示字段名。
 

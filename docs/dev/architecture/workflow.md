@@ -12,7 +12,7 @@ order: 6
 
 ```
 framework/workflow              业务模块接入工作流的契约（不依赖流程引擎）
-├── FlowApi                     发起 / 撤销流程、查询状态、判断流程是否可发起
+├── FlowApi                     发起 / 撤销流程、查询状态、判断流程是否可发起、是否参与过单据的审批
 ├── FlowBusiness                业务模块声明的审批流程及其流程变量（VariableType：NUMBER / INPUT / SELECT）
 ├── ApprovalFlow                单据的流程声明：流程标识 + 业务标识前缀，onFinished 处理审批结果
 ├── ApprovalSupport             单据提交审批的统一流程：未发布时直接审核，已发布时改为审批中 → 发起 → 记录实例 ID；撤回
@@ -157,6 +157,8 @@ public record ConditionRule(String field, ConditionOperator operator, String val
 条件中可以引用的变量：流程表单字段（「发起申请」中直接发起的流程），或业务模块在 `FlowBusiness` 中声明、发起时传入的变量（`approvalSupport.submit` / `start` 的变量参数，底层为 `flowApi.start`）。
 
 流程详情（`WfInstanceDetailService`，`InstanceDetail`）除业务信息 `business` 外，还返回该业务流程的全部变量定义 `variables`（`FlowBusiness.Variable`，名称按请求语言翻译，不是业务单据的流程为空列表）。前端 `InstanceDetailDrawer` 把「表单字段 + 业务变量」交给流程图，条件摘要与设计器一致地显示变量名称，字典变量的取值显示为字典标签，而不是字段标识（如 `amount 大于等于 5000`）。
+
+`FlowBusiness` 用 `withRecord(单据类型, ApprovalFlow)` 登记了单据类型时，详情另返回 `recordType`、`recordId`（业务标识去掉前缀），前端在「业务信息」下方展示单据的附件；参与过该单据审批的人（查看范围与流程详情相同，`WfInstanceDetailService.isParticipant`，经 `FlowApi.isParticipant` 提供给系统模块）没有单据查看权限也可以查看、下载附件。见 [接入审批流 · 单据附件](../guide/approval#单据附件)。
 
 ## 流程变量
 

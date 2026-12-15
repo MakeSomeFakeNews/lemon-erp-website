@@ -25,7 +25,7 @@ order: 16
 
 | 功能区 | 后端接口 | 入口权限 |
 | --- | --- | --- |
-| 审批 | `/workflow/task/*`、`/workflow/instance/*`、`/workflow/copy`、`/workflow/start/*`、`/workflow/identity/users` | `wf:task:todo` / `wf:task:done` / `wf:instance:mine` / `wf:copy:list` 任一；发起 `wf:start:list` |
+| 审批（详情中单据的附件：图片缩略图点击预览，其他文件点击打开，`utils/attachment.js`，见 [接入审批流 · 单据附件](./approval#单据附件)） | `/workflow/task/*`、`/workflow/instance/*`、`/workflow/copy`、`/workflow/start/*`、`/workflow/identity/users`、`/system/attachment`（按是否参与审批放行） | `wf:task:todo` / `wf:task:done` / `wf:instance:mine` / `wf:copy:list` 任一；发起 `wf:start:list` |
 | 工作台、消息 | `/dashboard/business`、`/dashboard/todos`、`/system/message/*` | 登录即可 |
 | 通知公告（`pkg-notice`：工作台入口、消息页未读公告提示、列表与详情，正文用 `rich-text` 显示，附件下载后打开） | `/system/notice/my*`、`/system/attachment` | 登录即可 |
 | 员工自助 | `/hr/self/*`、`/hr/perf/appraisal/{id}` | 登录即可（需关联员工档案） |
@@ -396,7 +396,7 @@ export const pageContracts = (params) => get('/crm/contract', params)
 - `params` 拼接为查询参数，值为 `null` / `undefined` / 空字符串的忽略，数组按逗号连接；
 - 返回 `R.data`；出错时已弹出提示并 reject，错误对象带 `handled` 标记，页面不需要再提示，`catch` 后直接返回即可；
 - `{ silent: true }` 不弹出错误提示，用于可选的数据（如没有权限时不显示的卡片）；
-- 下载需要令牌的附件不能直接作为 `<image>` 的地址，参照 `pkg-crm/photos.js` 用 `uni.downloadFile` 带上 `Authorization` 头下载为临时文件。
+- 下载需要令牌的附件不能直接作为 `<image>` 的地址，用 `utils/attachment.js`（各分包共用：`listAttachments(bizType, bizId, silent)`、`downloadAttachment(id)` 用 `uni.downloadFile` 带上 `Authorization` 头下载为临时文件并按附件 ID 缓存、`openAttachmentFile` 用 `uni.openDocument` 打开非图片文件），或参照 `pkg-crm/photos.js`。
 
 ### 3. 语言包
 

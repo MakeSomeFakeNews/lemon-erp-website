@@ -347,7 +347,8 @@ issue #134。
 | `service/FinPartnerMergeHandler`、`mapper/fin/FinMergeMapper.xml` | 合并客户 / 供应商时迁移财务表（含凭证辅助核算），见[往来单位合并](../architecture/integration#往来单位合并) |
 | `service/FinBillService` | `createOffsetBill`、`deleteOffsetBill`、`writeOffBadDebt`、`lines`（冲账单分录） |
 | `model/AccountRole`、`model/BillSource`、`model/OffsetStatus` | 凭证用途、单据来源 `OFFSET`、冲账单状态 |
-| `service/FinBizRules` | `fin.offset.reviewSeparate`、`fin.settlement.draft` |
+| `service/FinBizRules` | `fin.offset.reviewSeparate`、`fin.settlement.draft`、`fin.claim.attachmentRequired` |
+| `service/FinRecordTypes` | 可挂附件的财务单据：收款单 `fin_receipt`、付款单 `fin_payment`（草稿、已拒绝之外锁定附件）、预收预付 `fin_advance`（始终锁定）等，见 [文件与附件 · 附件锁定](../architecture/file#登记业务记录类型) |
 | `mapper/fin/FinSettlementItemMapper.xml`、`FinOffsetMapper.xml`、`FinBillMapper.xml`、`FinAdvanceMapper.xml`、`FinPartnerLedgerMapper.xml` | 折让记录、冲账单列表、核销条件更新、账龄、往来对账 |
 | 前端 `components/fin/SettlementPage.vue`、`SettlementForm.vue`、`SettlementAdvances.vue`、`SettlementDiscounts.vue`、`settlementConf.js`、`fin.js`（`allocateSettle`、`settleAllAmounts`） | 收付款列表、新增 / 修改、冲抵预收预付、折让记录、按收付款区分的文字、自动核销 / 全部核销 |
 | 前端 `components/fin/PartnerSummary.vue`、`PartnerSummaryDetail.vue` | 往来汇总页签（含挂接应付） |

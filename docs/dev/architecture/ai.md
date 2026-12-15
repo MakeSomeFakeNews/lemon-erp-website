@@ -257,6 +257,8 @@ SSE 流式回答结束时 Servlet 容器会进行一次 ASYNC 分派，此时 JW
 
 已接入：采购订单、销售订单（`components/scm/OrderPage.vue`、`OrderForm.vue`）、供应商、客户、物料、费用报销。
 
+识别结果附带识别用的文件（`result.files`，只在浏览器内存中，`AiExtractButton` 的 `result` 事件和智能录入页面的 `setPendingPrefill` 都带上），页面可以把它们作为附件保存：费用报销在 `useAiPrefill` 的打开回调 `(data, result) => ...` 中取出图片、PDF，交给表单的 `<AttachmentPanel deferred :initial-files>`，保存报销单后上传（见 [文件与附件 · 前端](./file#前端)）。
+
 ## 数据整理
 
 检查物料、客户、供应商等主数据中的疑似重复、写法不统一、缺失字段，生成修改建议，用户逐条或批量采纳后经业务 Service 修改。**AI 只生成建议，采纳之前不修改任何数据**；疑似重复只建议停用，不自动合并（合并涉及大量业务引用）。

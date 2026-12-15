@@ -56,6 +56,7 @@ order: 13
 | `fin.voucher.selfAudit` | 财务 | 允许审核自己制单的凭证 | 是否 | false | `FinVoucherService`：关闭时制单人不能审核自己的凭证（超级管理员除外） |
 | `fin.offset.reviewSeparate` | 财务 | 冲账单复核人不能是制单人 | 是否 | false | `FinOffsetService.review` |
 | `fin.settlement.draft` | 财务 | 收付款先存草稿 | 是否 | false | `FinSettlementService.confirmOnSave`：开启时新增、修改的收付款保存为草稿（`ApproveStatus.DRAFT`），`confirm` 后才核销；前端可读，`SettlementForm.vue` 据此显示「保存草稿」「保存并确认」，见 [应收应付核销开发](./settlement#草稿与确认) |
+| `fin.claim.attachmentRequired` | 财务 | 报销必须上传附件 | 是否 | false | `FinClaimService.submit`：开启时报销单没有附件（经 `framework/record/AttachmentLookup.count("fin_claim", id)` 计数）不能提交，报 `fin.error.claimAttachmentRequired`；只检查提交，保存草稿不受影响；前端可读，报销表单的附件标题后据此提示「（提交审批时必须上传）」（issue #168） |
 | `mes.finish.kitCheck` | 生产制造 | 完工入库领料校验 | 下拉（`FinishKitCheck`） | `WARN` 提示 | `MesWoDocService.checkKit`：`BLOCK` 时累计完工超过按净领料计算的齐套数量不能入库，`WARN` 由前端确认；前端可读，见 [工单完工与生产统计](./mes-stat#完工入库领料校验) |
 | `hr.pay.monthDays` | 人力资源 | 月计薪天数 | 小数（2 位）1~31 | 21.75 | 日工资 =（基本工资 + 岗位津贴）/ 月计薪天数；月计薪小时 `monthPayHours()` = 月计薪天数 × 每日工时，用于薪资档案的小时人工成本（项目成员小时成本） |
 | `hr.pay.dayHours` | 人力资源 | 每日工时 | 小数 1~24 | 8 | 小时工资 = 日工资 / 每日工时；请假跨天时每天按此计；请假流程变量 `days`、项目工时的全天请假判断（`PmTimesheetService`） |

@@ -41,7 +41,7 @@ order: 11
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET ?bizType=&bizId=` | 某条业务记录的附件列表 |
+| `GET ?bizType=&bizId=` | 某条业务记录的附件列表；业务类型登记了附件锁定且单据已锁定时，他人上传的附件返回 `locked: true`（`sys_attachment` 之外的字段，只在列表中返回） |
 | `POST /batch?bizType=`（请求体为记录 ID 列表） | 多条记录的附件，按记录 ID 分组返回附件信息（不含文件内容），用于列表中的缩略图（如小程序跟进记录的照片）；一次最多 500 条记录。与自定义字段的批量取值一样只校验业务类型的查看权限，下载时仍按记录的数据权限校验 |
 | `POST ?bizType=&bizId=`（multipart，字段 `file`） | 上传 |
 | `GET /{id}/download` | 下载：以附件形式返回（`Content-Disposition: attachment`），`X-Content-Type-Options: nosniff`，禁止浏览器按内容猜测类型 |
@@ -84,6 +84,23 @@ public class WmsRecordTypes implements RecordTypeProvider {
 
 **附件单独的权限**：涉及隐私的附件可以用 `RecordType.withAttachmentPerms(查看, 管理)` 设置与变更历史、自定义字段分开的权限（issue #160）。例如员工档案 `hr_employee` 的附件为「员工附件查看」`hr:employee:attachment` / 「员工附件管理」`hr:employee:attachmentEdit`（`HrRecordTypes`，内置只授给人事专员），只有员工档案查看或修改权限的人看不到附件（前端隐藏附件页签、后端 `SysAttachmentService` 拒绝访问），变更历史仍按 `viewPerm`。
 
+**附件锁定**：`RecordType.lockAttachmentsWhen(类型, 条件)` 在业务记录（`loader` 的返回值）满足条件时锁定附件（issue #168）：仍可追加上传，但删除、修改备注只能处理本人上传的（`create_by` 为当前用户），他人上传的作为审核依据保留，`SysAttachmentService.checkModify` 拒绝时报 `system.error.attachmentLocked`。资金单据的登记（`FinRecordTypes`）：
+
+| 类型编码 | 单据 | 查看 / 上传权限 | 锁定条件 |
+| --- | --- | --- | --- |
+| `fin_claim` | 费用报销 | `fin:claim:list` / `fin:claim:add`、`fin:claim:pay` | 状态不是草稿（被拒绝、撤回后回到草稿，不锁定） |
+| `fin_loan` | 员工借款 | `fin:loan:list` / `fin:loan:add`、`fin:loan:pay` | 状态不是草稿 |
+| `fin_receipt`、`fin_payment` | 收款单、付款单（同一张表 `fin_settlement`，`loader` 按种类区分，种类不符返回 null） | `fin:{kind}:list` / `fin:{kind}:add`、`fin:{kind}:confirm` | 状态不是草稿、已拒绝 |
+| `fin_advance` | 预收预付 | `fin:advance:list` / `fin:advance:add` | 始终锁定（保存即生效） |
+| `fin_io` | 其他收支 | `fin:io:list` / `fin:io:add`、`fin:io:edit`、`fin:io:confirm` | 已确认 |
+| `fin_transfer` | 账户调拨 | `fin:transfer:list` / `fin:transfer:edit` | 始终锁定（保存即生效） |
+
+报销、借款的上传权限包含付款权限，出纳付款后可以补传银行回单、付款截图。
+
+**审批人查看附件**：查看附件时没有业务类型的查看权限，但参与过该单据审批流程（流程的 `FlowBusiness` 用 `withRecord` 登记了单据类型，见[接入审批流](../guide/approval#单据附件)）的用户，`SysRecordAccessService.checkAttachment` 经 `FlowApi.isParticipant` 判断后放行，只按 `loader` 读取记录、不套数据权限规则；只用于查看、下载，上传、删除、修改备注仍按 `editPerm`。工作流模块是可选的，系统模块用 `ObjectProvider<FlowApi>` 注入。
+
+**按附件做业务校验**：业务模块注入 `framework/record/AttachmentLookup`（系统模块 `SysAttachmentService` 实现）的 `count(bizType, bizId)` 统计附件个数，不校验访问权限，例如报销提交时检查业务参数「报销必须上传附件」（`fin.claim.attachmentRequired`，`FinClaimService.submit`）。
+
 按部门隔离的单据要传入数据权限规则，例如采购合同 `new RecordType("scm_contract", "scm.label.purchaseContract", "scm:contract:list", "scm:contract:edit", ScmConstants.CONTRACT_RULE, contractMapper::selectById)`，这样其他部门的用户即使知道 ID 也无法下载附件。
 
 ### 前端
@@ -92,7 +109,25 @@ public class WmsRecordTypes implements RecordTypeProvider {
 <AttachmentPanel biz-type="wms_material" :biz-id="material.id" :editable="userStore.hasPerm('wms:material:edit')" />
 ```
 
-`AttachmentPanel` 的属性：`bizType`（必填）、`bizId`、`editable`（是否显示上传、删除、修改备注）。上传前按公开配置中的附件大小上限在前端预先校验。图片（png、jpg、jpeg、gif、webp、bmp）和 PDF 显示「预览」：下载后按扩展名用固定的安全类型生成本地地址（`blob:`）在页面中显示，不使用服务端返回的类型；其他格式只能下载。附件备注显示在文件名下方。
+`AttachmentPanel` 的属性：
+
+| 属性 | 说明 |
+| --- | --- |
+| `bizType`（必填）、`bizId` | 业务类型编码和记录 ID |
+| `editable` | 是否显示上传、删除、修改备注；列表中 `locked` 的附件不显示删除、修改备注 |
+| `deferred` | 新建单据还没有 ID 时，选择的文件先暂存在页面中（显示「待上传」，可移除），保存单据后由页面调用组件暴露的 `flush(id)` 逐个上传，返回失败个数（失败的留在列表中，并提示「N 个附件上传失败，可在详情中重新上传」）。`bizId` 有值时直接上传 |
+| `initialFiles` | 打开时预先加入的文件（`File` 数组，与 `deferred` 一起用），如智能录入识别用的票据图片 |
+| `thumbnails` | 图片显示缩略图（下载后生成本地地址），点击预览；资金单据和流程详情使用 |
+| `accept` | 选择文件时的类型过滤（如 `image/*,.pdf`），为空不限 |
+| `silent` | 列表加载失败时不提示、显示为空（流程详情中展示的单据附件，单据可能已删除）；接口 `listAttachment(bizType, bizId, silent)` 带 `silent` 时请求拦截器不弹出错误 |
+
+上传方式：`a-upload` 多选（手机浏览器选择文件时可拍照）；上传按钮旁的粘贴框（`tabindex="0"`，点击获得焦点，不打开文件选择框）支持拖入文件和 Ctrl / ⌘ + V 粘贴，组件根元素监听 `paste`，只取剪贴板中的文件（文字照常粘贴到输入框），没有有意义文件名的截图按时间命名为 `screenshot-HHmmss.png`（多张时加序号）。上传前按公开配置中的附件大小上限在前端预先校验。图片（png、jpg、jpeg、gif、webp、bmp）和 PDF 显示「预览」：下载后按扩展名用固定的安全类型生成本地地址（`blob:`）在页面中显示，不使用服务端返回的类型；其他格式只能下载。附件备注显示在文件名下方。
+
+新建时暂存附件的表单：`useFormDrawer` 的 `afterSave: (id) => attachRef.value?.flush(id)` 在保存成功后、关闭前执行（`id` 为修改的单据 ID 或新增接口的返回值），不用 `useFormDrawer` 的表单（收付款 `SettlementForm`、预收预付、员工借款）在保存成功后自行调用 `flush`：
+
+```vue
+<AttachmentPanel ref="attachRef" biz-type="fin_claim" :biz-id="form.id" editable deferred thumbnails :initial-files="aiFiles" />
+```
 
 ## Excel 导入导出
 
