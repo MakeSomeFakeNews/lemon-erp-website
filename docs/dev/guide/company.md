@@ -67,6 +67,8 @@ public interface AccountingStandardHandler {
 | 增值税结转 | `FinTaxService`：一般纳税人部分按销项 / 进项余额相抵结转未交增值税；小规模纳税人部分取本期应收单凭证在 222108 上的贷方净额（`FinVoucherEntryMapper.sumPeriodCreditBySource`，来源 `AR`）作为应纳税额，**不结转**（缴纳时手工凭证借 222108）；两者之和计提附加税费。两部分按科目计算、不看当前类型，年度中途变更的期间也正确；`VatResult` 增加 `smallVat`。只有小规模纳税人的增值税且附加税费率都为 0 时报 `fin.error.vatNothingToTransfer` |
 | 结账检查 | `FinCloseCheckService`：有销项税额余额或 `taxService.smallVat(period) > 0` 时检查是否已结转 |
 
+「凭证科目设置」按 `AccountRole.taxpayerType()` 默认隐藏不适用当前纳税人类型的增值税用途（只影响显示，取科目不受限制），见 [模块集成 - 自动凭证的科目](../architecture/integration#自动凭证的科目)。
+
 改为小规模纳税人后应在业务参数中把默认税率（`scm.defaultTaxRate`）改为征收率，企业信息页面在默认税率高于 3% 时提示（`useBizRules` 读取）。
 
 ## 会计制度
