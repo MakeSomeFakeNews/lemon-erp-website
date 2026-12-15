@@ -45,9 +45,10 @@ order: 11
 | `POST /batch?bizType=`（请求体为记录 ID 列表） | 多条记录的附件，按记录 ID 分组返回附件信息（不含文件内容），用于列表中的缩略图（如小程序跟进记录的照片）；一次最多 500 条记录。与自定义字段的批量取值一样只校验业务类型的查看权限，下载时仍按记录的数据权限校验 |
 | `POST ?bizType=&bizId=`（multipart，字段 `file`） | 上传 |
 | `GET /{id}/download` | 下载：以附件形式返回（`Content-Disposition: attachment`），`X-Content-Type-Options: nosniff`，禁止浏览器按内容猜测类型 |
+| `PUT /{id}/remark` | 修改附件备注（`sys_attachment.remark`，最多 255 字，如证件有效期），权限与上传相同 |
 | `DELETE /{id}` | 删除记录和文件 |
 
-这些接口不声明固定的菜单权限，而是按业务类型校验：查看、下载需要业务类型的 `viewPerm`，上传、删除需要 `editPerm`，并且在业务类型的数据权限规则下能读到该业务记录。
+这些接口不声明固定的菜单权限，而是按业务类型校验：查看、下载需要业务类型的 `viewPerm`，上传、删除、修改备注需要 `editPerm`，并且在业务类型的数据权限规则下能读到该业务记录；业务类型用 `withAttachmentPerms` 单独设置了附件权限时，附件按这组权限校验（见下文）。
 
 ### 登记业务记录类型
 
@@ -81,6 +82,8 @@ public class WmsRecordTypes implements RecordTypeProvider {
 
 登记的业务类型同时用于附件、字段变更历史和 [自定义字段](../guide/custom-field)：三者都由系统模块的 `SysRecordAccessService` 按 `viewPerm` / `editPerm` 和数据权限规则校验访问（`viewPerm` 为空时跳过权限校验，只看 `loader` 是否返回记录）。
 
+**附件单独的权限**：涉及隐私的附件可以用 `RecordType.withAttachmentPerms(查看, 管理)` 设置与变更历史、自定义字段分开的权限（issue #160）。例如员工档案 `hr_employee` 的附件为「员工附件查看」`hr:employee:attachment` / 「员工附件管理」`hr:employee:attachmentEdit`（`HrRecordTypes`，内置只授给人事专员），只有员工档案查看或修改权限的人看不到附件（前端隐藏附件页签、后端 `SysAttachmentService` 拒绝访问），变更历史仍按 `viewPerm`。
+
 按部门隔离的单据要传入数据权限规则，例如采购合同 `new RecordType("scm_contract", "scm.label.purchaseContract", "scm:contract:list", "scm:contract:edit", ScmConstants.CONTRACT_RULE, contractMapper::selectById)`，这样其他部门的用户即使知道 ID 也无法下载附件。
 
 ### 前端
@@ -89,7 +92,7 @@ public class WmsRecordTypes implements RecordTypeProvider {
 <AttachmentPanel biz-type="wms_material" :biz-id="material.id" :editable="userStore.hasPerm('wms:material:edit')" />
 ```
 
-`AttachmentPanel` 的属性：`bizType`（必填）、`bizId`、`editable`（是否显示上传、删除）。上传前按公开配置中的附件大小上限在前端预先校验。
+`AttachmentPanel` 的属性：`bizType`（必填）、`bizId`、`editable`（是否显示上传、删除、修改备注）。上传前按公开配置中的附件大小上限在前端预先校验。图片（png、jpg、jpeg、gif、webp、bmp）和 PDF 显示「预览」：下载后按扩展名用固定的安全类型生成本地地址（`blob:`）在页面中显示，不使用服务端返回的类型；其他格式只能下载。附件备注显示在文件名下方。
 
 ## Excel 导入导出
 

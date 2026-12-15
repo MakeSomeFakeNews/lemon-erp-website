@@ -406,8 +406,24 @@ Long expense = accountRules.accountId(AccountRole.SALARY_EXPENSE, positionCatego
 | `tenant.TenantInitializer` | system（新建租户） | 新租户基础数据 | `FinTenantInitializer` |
 | `company.AccountingStandardHandler` | system（`SysCompanyService`，保存企业信息时） | 切换会计制度前校验（`checkStandardChange`），校验全部通过后在同一事务中处理（`applyStandardChange`） | `FinAccountTemplateService`（按模板重建科目表） |
 | `rule.BizRuleProvider` | system（`SysBizRuleService`，「业务参数」页面） | 登记本模块按租户配置的业务控制规则 | `ScmBizRules`、`FinBizRules` |
+| `DocNoteTargetProvider`（scm） | scm（`ScmDocNoteService`） | 登记可以追加单据备注、待处理事项的单据类型（查看权限、数据权限、单据信息），依赖供应链的模块需要时实现 | `ScmDocNoteTargets` |
 | `DocNoCatalog`（Bean） | 编码规则页面 | 声明本模块的单据编号类型 | `ScmDocNos` |
 | `FlowBusiness`（Bean） | workflow | 声明本模块接入审批的流程及流程变量 | `ScmFlowBusinesses` |
+
+### 单据备注与待处理事项
+
+issue #160。销售报价、销售订单、发货通知、销售出库、销售退货、采购订单、采购入库、采购退货和客户本身（`ScmDocNoteTargets`）在**任何状态**（含已审核、已完成、已关闭）都可以追加备注（`scm_doc_note`，`ScmDocNoteService`，接口 `/scm/doc-note`），可关联到具体明细（`line_id` + `material_id`，后端校验明细属于该单据）。用户手册见 [单据备注与待处理事项](/manual/scm/doc-issue)。
+
+- **不影响单据**：备注只写本表，不改变单据的金额、数量、库存和审核状态，不记录单据的变更历史、不触发重新审批。
+- **权限**：查看备注与查看单据相同（单据的查看权限 + 数据权限），追加需要 `scm:docNote:add`；本人登记的普通备注、还没有开始处理的事项可以由本人修改、删除（开始处理后只能通过处理记录、完成、取消改变，保留完整历史）。
+- **待处理事项**：填写事项类型（业务字典 `scm_doc_issue_type`，租户可扩展：暂缓发货（内置）、待维修、待补发、质量问题、下次勿发、其他）的备注是待处理事项：待处理 → 处理中 → 已完成 / 已取消（`DocIssueStatus`），已完成、已取消的可以重新打开（回到处理中）；指派负责人、处理记录、完成、取消、重新打开需要 `scm:docIssue:handle`，每一步记录在 `scm_doc_note_log`（处理记录、取消、重新打开必须填写说明）。
+- **查看范围**：备注记录单据号、客户 / 供应商、关联订单、单据的制单部门和制单人快照。「供应链 → 往来单位 → 待处理事项」（`scm:docIssue:list`，`/scm/doc-issue`）、客户资料（往来单位客户列表「更多 → 待处理事项」、CRM 客户详情的「待处理事项」页签）和往来对账单都按单据的数据权限（`ScmDocNoteService.NOTE_RULE`）查看，「我负责的 / 我登记的」只按负责人、登记人过滤。
+- **往来对账单**：在出入库单行的来源旁显示相关的备注和事项数量（出入库单上的，及其来源订单、发货通知上的，`POST /scm/doc-issue/trade-docs`，一次最多查询的单据数有上限），点击查看，不影响对账金额。
+- **首页待办**：「我负责的待处理事项」「我登记的未完成事项」（`ScmDocIssueTodoProvider`）。
+- **暂缓发货**：客户本身或销售订单（含其报价、发货通知、出库单）上有未完成的「暂缓发货」事项时，按业务参数「暂缓发货控制」（`scm.holdShipment.control`，`HoldShipmentControl`，前端可读，默认「提示」）处理：提示时销售出库表单、发货通知详情显示提示（`HoldShipmentAlert`），保存出库前再次确认；禁止时 `ScmTradeDocService` 在销售出库（含发货通知出库、寄售结算、草稿审核、直接开单）前拒绝（`checkBeforeShipment`），事项完成或取消后才能出库；不控制时不提示。默认提示而不是禁止：暂缓发货多是需要人工判断的临时约定（如等客户确认），禁止会让仓库在负责人不在时无法处理，需要强制时由租户改为禁止。
+- **为什么不复用 CRM 服务工单**：工单在 crm 模块（依赖供应链），销售出库所在的供应链模块不能反向读取，只开通进销存的租户也没有 CRM；事项关联的客户、单据、商品都在供应链，因此在供应链实现，依赖供应链的模块需要时实现 `DocNoteTargetProvider` 登记自己的单据。
+- **生命周期**：草稿订单、报价删除时一并删除备注（`OrderDeletedEvent`），删除客户时删除客户本身的备注；往来单位合并时备注随资料迁移（`ScmMergeMapper.xml`）；账套初始化按业务数据清除。
+- 权限：`scm:docIssue:list`（待处理事项页面、客户资料和往来对账单中的事项）、`scm:docNote:add`（追加备注）、`scm:docIssue:handle`（处理事项），能查看客户或供应商的内置角色都可查看，采购员、销售员、仓库管理员、销售经理可以追加和处理。
 
 ### 主数据删除保护
 
