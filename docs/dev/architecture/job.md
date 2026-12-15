@@ -50,6 +50,7 @@ public interface JobHandler {
 | `hr.probationRemind` | 试用期到期提醒 | `0 10 8 * * *` | `days=15` |
 | `hr.contractExpiry` | 劳动合同到期提醒 | `0 40 8 * * *` | `days=30` |
 | `hr.salaryApply` | 调薪生效 | `0 5 0 * * *` | |
+| `hr.changeApply` | 人事异动到期生效 | `0 2 * * * *` | |
 | `crm.followRemind` | 客户跟进提醒 | `0 0 8 * * *` | |
 | `crm.poolReclaim` | 客户公海回收 | `0 30 2 * * *` | `days=30` |
 | `crm.collectionRemind` | 合同回款提醒 | `0 50 8 * * *` | |
@@ -58,6 +59,8 @@ public interface JobHandler {
 | `bi.etl` | 数据仓库同步 | `lemon.bi.etl-cron`（默认 `0 30 1 * * *`） | |
 
 `bi.etl` 的默认 Cron 取配置 `lemon.bi.etl-cron`，配置为 `-` 时首次登记为停用（仍可在「数据仓库」页面或定时任务页面手动执行）。
+
+**生效类任务要能补执行**：服务停机、某次没有执行时，下次执行应补上。`hr.changeApply`（`HrChangeApplyJob`，issue #159）每小时处理所有生效日期已到的待生效人事异动（`hr_employee_change.status = PENDING`，`HrEmployeeService.duePendingIds` / `applyDue`），每条一个事务（`TransactionTemplate`），一条失败只记入结果、不影响其他，下次重试；已生效、已撤销的跳过，可重复执行；生效后站内消息通知办理人和员工本人（离职只通知办理人，`dedup` 按异动 ID）。`hr.salaryApply` 不再只同步「今天生效」的调薪，而是把薪资档案与截至今天最新生效的薪资历史比对，不一致时同步（`HrJobMapper.xml`）。
 
 ## 注意事项
 

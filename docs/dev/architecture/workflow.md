@@ -16,7 +16,7 @@ framework/workflow              业务模块接入工作流的契约（不依赖
 ├── FlowBusiness                业务模块声明的审批流程及其流程变量（VariableType：NUMBER / INPUT / SELECT）
 ├── ApprovalFlow                单据的流程声明：流程标识 + 业务标识前缀，onFinished 处理审批结果
 ├── ApprovalSupport             单据提交审批的统一流程：未发布时直接审核，已发布时改为审批中 → 发起 → 记录实例 ID；撤回
-├── ApproveStatus               需审批生效的业务记录的状态（字典 sys_approve_status），人事异动、付款、项目费用共用
+├── ApproveStatus               需审批生效的业务记录的状态（字典 sys_approve_status），人事异动、付款、项目费用共用；PENDING 待生效为人事异动预约生效使用
 ├── FlowStatus                  RUNNING / APPROVED / REJECTED / CANCELED（字典 wf_status）
 ├── FlowFinishedEvent           流程结束事件（通过、拒绝、撤回、终止）
 ├── FlowTaskAssignedEvent       任务分配事件（待办提醒）
