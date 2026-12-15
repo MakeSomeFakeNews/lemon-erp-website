@@ -83,6 +83,6 @@ private String failKey(String username) {
 - 打印模板：`utils/printTemplates.js` 在首次打印时加载当前租户已保存的模板，打开打印模板管理页时重新加载；
 - 自定义字段定义：`composables/useCustomFields.js` 按业务类型缓存启用的字段，同一页面只请求一次，自定义字段管理页修改定义后清理；
 - AI 功能状态：`composables/useAiPrefill.js` 的 `loadAiStatus` 把 `/ai/config/status`（各 AI 功能是否可用）在内存中缓存 1 分钟，各页面共用，「AI 设置」修改后很快生效；智能录入跳转到业务页面时的识别结果也只保存在内存中（10 分钟内有效、只用一次）；
-- 列设置、侧边栏折叠等个人偏好保存在 `localStorage`（`utils/storage.js`）。
+- 侧边栏折叠、菜单展开等个人偏好保存在 `localStorage`（`utils/storage.js`）；列表的列设置和视图随用户保存到服务端（`sys_user_setting`，登录后一次读取，见 [界面设置 · 列表设置](../guide/ui-settings#列表设置)）。
 
 新增缓存的开发步骤见 [新增缓存](../guide/cache)。

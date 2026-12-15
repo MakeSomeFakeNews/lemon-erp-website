@@ -323,6 +323,7 @@ m.code
 - 不在白名单中的字段报错 `framework.error.sortFieldInvalid`，方向不是 asc / desc 报错 `framework.error.sortOrderInvalid`。
 - **白名单只放当前显示的列**：标签页、显示方式、权限不同时分别声明（如 `stockAlertSorts(tab, ...)`）；没有权限、不返回的金额、价格列用 `addIf` 排除，否则用户可以通过排序推测出数值。
 - 文字列按编码或名称排序，类别、品牌按编码排序（与显示的名称无关，不受字典翻译影响）；合计行不参与排序。
+- **单据列表**（订单、出入库单、库存单据、凭证、工单、请购单、报价单，issue #160）同样做法：Service 中声明 `SORT_FIELDS`（库存单据为 `WmsStockDocService.sortFields(costVisible)`，调拨金额需要「查看成本金额」），mapper XML 的 `pageSort` 片段排在默认排序（新建顺序倒序等）之前；`lemon-admin` 的 `DocListSortTests` 逐个字段执行升序、降序。
 - 新增可排序的列时**前端列定义（`sortable`）、白名单、XML 的 `<when>` 三处同步修改**；`lemon-admin` 的 `ReportSortTests` 会对每个报表白名单中的字段逐个执行升序、降序（新增报表时在其中登记），并检查非法字段、没有权限的列被拒绝、排序发生在分页之前。
 
 ## 分页上限与防全表操作

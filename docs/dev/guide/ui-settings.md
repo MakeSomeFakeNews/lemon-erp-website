@@ -88,7 +88,7 @@ Ant Design Vue 4 本身不输出 CSS 变量，原来页面里写的 `var(--ant-c
 
 ### 后端
 
-- 表 `sys_user_setting`：`user_id`、`setting_key`、`setting_value`（JSON 文本），唯一约束 `(user_id, setting_key, tenant_id)`。单独建表而不是在 `sys_user` 上加 JSON 列：用户列表、登录等查询不带大字段；以后新增个人设置（如表格列设置）用新的 key 即可，不必加表；删除用户时一并删除。
+- 表 `sys_user_setting`：`user_id`、`setting_key`、`setting_value`（JSON 文本），唯一约束 `(user_id, setting_key, tenant_id)`。单独建表而不是在 `sys_user` 上加 JSON 列：用户列表、登录等查询不带大字段；以后新增个人设置用新的 key 即可，不必加表；删除用户时一并删除。
 - `UserSettingService` 只读写**当前登录用户**自己的设置（请求体里的 userId 只是内容，不能借此写别人的设置）。
 - 接口 `GET` / `PUT /profile/settings/{key}`，界面设置的 key 为 `ui`，PUT 整体替换：
 
@@ -101,6 +101,18 @@ Ant Design Vue 4 本身不输出 CSS 变量，原来页面里写的 `var(--ant-c
 - 修改较频繁，不记操作日志。
 - 登录后 `/auth/info` 的 `uiSettings` 一并返回，不再单独请求；只在登录后读一次，按唯一索引查询，不加缓存。
 - 已有库升级执行 `sql/upgrade/20261111_user_setting.sql`（只新建一张表，可重复执行），见 [升级说明](../deploy/upgrade)。
+
+### 列表设置
+
+列表的隐藏列、列宽、列顺序和自定义视图（issue #160，见 [前端开发规范 · 列表自定义](./frontend#列表自定义)）同样保存在 `sys_user_setting`，每个页面一行，key 为 `table:页面标识`（页面标识即 `useColumns` 的存储键，为字母、数字、`-` `_` `.`；`setting_key` 为 64 个字符，已有库执行 `20261215_table_settings.sql` 加长），与其他设置项分开校验和计数：
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /profile/table-settings` | 一次返回当前用户全部页面的设置（按 `(user_id, setting_key)` 唯一索引的前缀范围读取），登录后读取一次 |
+| `PUT /profile/table-settings/{页面}` | 保存单个页面，单页不超过 16000 字符（含多套视图），每人最多 300 个页面（超过时提示「保存列表设置的页面过多」） |
+| `DELETE /profile/table-settings/{页面}` | 删除单个页面的设置（恢复默认且没有视图时） |
+
+`/profile/settings/{key}` 不能读写列表设置。
 
 ### 前端
 
@@ -118,5 +130,5 @@ Ant Design Vue 4 本身不输出 CSS 变量，原来页面里写的 `var(--ant-c
 ## 扩展
 
 - **新增一个界面设置项**：在 `uiSettings.js` 的 `DEFAULT_SETTINGS` 中加默认值、在 `normalizeSettings` 中加校验，在 `SettingDrawer.vue` 中加控件，文字加到 `locales/<语言>/layout.js` 的 `layout.settings`；仍保存在 key `ui` 中，后端不用改。
-- **新增一种个人设置**（与界面无关，如某个表格的列设置）：用新的 key 调用 `/profile/settings/{key}`，注意每人最多 20 项、单项不超过 8000 字符。已有的其他个人设置：`printFormats`（每种单据上次使用的打印格式 `{ 模板标识: 格式 ID }`，Web 与小程序共用，见[多份打印格式](./doc-no-print#多份打印格式)）、`quickLookup`（商品速查选择的价格 `{ price }`，Web 与小程序共用，见[商品速查](./pricing#商品速查)）。
+- **新增一种个人设置**（与界面无关）：用新的 key 调用 `/profile/settings/{key}`，注意每人最多 20 项、单项不超过 8000 字符。已有的其他个人设置：`printFormats`（每种单据上次使用的打印格式 `{ 模板标识: 格式 ID }`，Web 与小程序共用，见[多份打印格式](./doc-no-print#多份打印格式)）、`quickLookup`（商品速查选择的价格 `{ price }`，Web 与小程序共用，见[商品速查](./pricing#商品速查)）。
 - **新增预设主题色**：在 `PRESET_COLORS` 中加 `{ key, color }`，并在两种语言的 `layout.settings.colors.<key>` 中加名称。
