@@ -301,6 +301,19 @@ flowchart LR
 
 价格记忆是开单默认价的来源之一（销售的「最近售价」、采购的「最近进价」），也是价格参考中「客户对比」「供商对比」的数据，见 [开单取价与价格参考](../guide/pricing)。
 
+### 已审核单据的修改与删除
+
+issue #160。
+
+- **订单**：反审核改为独立的按钮权限 `scm:{purchase,sales}:unapprove`（原来与审核共用 `:approve`，升级脚本授权给有审核权限的角色），只能反审核已审核且还没有出入库的订单，回到草稿后可修改、删除；已有出入库的订单通过**订单变更**（`:change`，可走 `scm_order_change` 审批）修改数量、单价、交期、整单优惠；删除（`:remove`）只能删除草稿。
+- **出入库单**：审核后不能修改、删除（库存、应收应付、成本都已生效），错误通过退货冲回；草稿删除改为独立的按钮权限 `scm:{purchaseIn,purchaseReturn,salesOut,salesReturn}:remove`（原来与新增共用 `:add`，升级脚本授权给有新增权限的角色），修改草稿仍随新增权限、审核随 `:post`。
+
+权限清单相应调整：订单 `scm:{purchase,sales}:list`、`:add`、`:edit`、`:remove`、`:approve`（审核 / 撤回）、`:unapprove`（反审核）、`:close`；销售价格管控 `scm:sales:price`（修改销售单价）、`scm:sales:discount`（修改销售折扣）、`scm:sales:belowMinPrice`（允许低于最低售价）、`scm:sales:belowCost`（允许低于成本价）；入库出库 `scm:{purchaseIn,purchaseReturn,salesOut,salesReturn}:list`、`:add`、`:post`（草稿审核）、`:remove`（草稿删除）。
+
+### 不支持负库存出库
+
+issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结数 >= 扣减数`，并发下不会超卖），移动加权平均在数量不大于 0 时把金额清零（负库存后再入库会抬高均价），批次 / 序列号要求出库前在库，可用量、预留、盘点、库龄（先进先出）、收发存和月末成本核算都以库存不为负为前提，逐处改造的风险超过收益。需要先发货后补单的场景用：订单的可承诺量（ATP）和库存预留、发货通知、补货建议，或先做其他入库（暂估）再出库。
+
 ## 运费
 
 运费可以在发运单和四种出入库单上登记，承担方用系统字典 `scm_freight_bearer`（`scm/model/FreightBearer`：`COMPANY` 本公司承担、`CUSTOMER` 客户承担（代垫）、`SUPPLIER` 供应商代垫；退货单中往来单位一方的取值按单据种类表示代垫方向，界面按单据种类显示名称，没有新增取值）。所有运费都不是销售收入、只记一次：

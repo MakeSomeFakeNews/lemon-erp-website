@@ -296,7 +296,7 @@ function openFlow(record) {
 
 | 流程标识 | 业务 | 实现 |
 | --- | --- | --- |
-| `scm_purchase_order` / `scm_sales_order` | 采购 / 销售订单审核 | `ScmOrderService.approve`、`withdraw`、`onFlowFinished`（两种订单的流程标识不同、业务标识前缀相同，按 `OrderKind` 构造 `ApprovalFlow`） |
+| `scm_purchase_order` / `scm_sales_order` | 采购 / 销售订单审核（销售订单另有流程变量 `lineDiscount` 行折扣合计、`belowMinPrice` / `belowCost` 低于最低售价 / 成本价且需审批为 1，见 [开单取价 · 销售价格管控](./pricing#销售价格管控)） | `ScmOrderService.approve`、`withdraw`、`onFlowFinished`（两种订单的流程标识不同、业务标识前缀相同，按 `OrderKind` 构造 `ApprovalFlow`） |
 | `scm_contract` | 采购合同 | `ScmPurchaseContractService.submit`、`onFlowFinished` |
 | `fin_loan` | 员工借款 | `FinLoanService.submit`、`onFlowFinished`（最简单的完整示例） |
 | `hr_leave` | 请假 / 加班 | `HrLeaveService`：创建即发起（`start`）、撤销（`cancelIfRunning`）、区分驳回与撤销（`onFinishedWithStatus`） |

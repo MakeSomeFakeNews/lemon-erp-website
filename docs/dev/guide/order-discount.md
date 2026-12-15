@@ -13,7 +13,8 @@ order: 18.5
 | `scm_order.whole_discount` | 整单优惠（订单币种，含税），已从各行金额中扣除；直接开单记在隐式订单上 |
 | `scm_quotation.whole_discount` | 报价的整单优惠，已从价税合计中扣除，明细单价不变；转订单时带到订单上再分摊 |
 | `scm_order_item.discount_share` | 分摊到本行的整单优惠（行金额已扣除） |
-| `scm_order_item.orig_price` | 原价（促销、返利、整单优惠之前），编辑草稿时按原价录入 |
+| `scm_order_item.orig_price` | 原价（行折扣、促销、返利、整单优惠之前；有行折扣时为折前单价），编辑草稿时按原价录入 |
+| `scm_order_item.discount_rate` / `discount_amount`、`scm_order.line_discount` | 明细行折扣率、折扣额（含税、订单币种）和表头行折扣合计，见下文[明细行折扣](#明细行折扣-linediscounts) |
 | `scm_order_item.done_amount` | 已出入库金额（订单币种；补发的退货扣减） |
 | `scm_order_item.return_amount` | 已退款的退货金额（不补发的退货另计） |
 | `scm_order_item.done_share` | 已出入库部分消耗的分摊额 |
@@ -28,6 +29,28 @@ order: 18.5
 | `scm_inquiry_supplier.whole_discount` | 询价单供应商的整单优惠承诺 |
 
 `ScmTradeDoc.wholeDiscount`（直接开单时取隐式订单的优惠）、`ScmTradeDocItem.gift` 是非表字段，只用于列表、详情展示。
+
+## 明细行折扣：`LineDiscounts`
+
+issue #160。采购 / 销售订单、出入库直接开单（含草稿、小程序快速开单）的明细可填写**折扣率**（%，如 10 表示优惠 10%）或**折扣额**（本行合计，含税、单据币种），此时单价为折前单价：
+
+- 折扣率时 折后单价 = round4(单价 × (100 − 折扣率) / 100)，折扣额时 折后单价 = round4((round2(数量 × 单价) − 折扣额) / 数量)；
+- 行金额 = round2(数量 × 折后单价)，实际折扣额 = 折前金额 − 行金额；两者都填时按折扣率。纯计算在 `scm/service/LineDiscounts`，前端 `components/scm/lineDiscount.js` 同一规则（`lineCalc`，录入时后录入的为准，`discountPayload` 只提交一项）；
+- 页面上单价、折扣率、折扣额、折后单价、金额联动（`LineDiscountCell`、`LineAmountCell`），改折后单价或金额时按差额反算折扣额（超过折前时视为改单价）。
+
+**口径**：都是含税金额，与单价、整单优惠一致；报表中的行折扣按行税率折算为不含税。**顺序**：行折扣 → 促销 → 返利抵扣 → 整单优惠（整单优惠按行折扣、促销后的行金额分摊，`PromotionCalculator` 以行折扣后的单价为基础）。
+
+| 位置 | 记录 |
+| --- | --- |
+| 订单明细 | `orig_price`（折前单价，有行折扣时为它，否则仍为促销前的单价）、`discount_rate`、`discount_amount`，表头 `line_discount`；编辑时单价按原价录入、折扣按记录的折扣额（能由折扣率算出相同金额时按折扣率，`discountFields`） |
+| 出入库单明细 | 折前单价、折扣率，折扣额按本次数量占订单行数量的比例（`scm_trade_doc_item.orig_price` / `discount_rate` / `discount_amount`，表头 `line_discount`）；`gross_price`（价格记忆、价格参考、明细显示用）仍是行折扣后、整单优惠前的单价，所以价格记忆记的是成交价 |
+| 出入库草稿明细 | `scm_trade_draft_item.discount_rate` / `discount_amount`（录入值，填了折扣率时折扣额为空） |
+
+- 最低销售价按行折扣后（促销、整单优惠前）的单价比较；订单变更改了数量或单价的行，折扣额按原价重算（`ScmOrderChangeService`）。
+- 列表的**折扣金额**：订单为 行折扣 + 促销优惠 + 整单优惠（返利抵扣不计入，`orderDiscount`），出入库单为 行折扣 + 本单分摊的整单优惠（`tradeDiscount`）；**折扣比例** = 折扣金额 / (价税合计 + 折扣金额)；折扣金额、合计重量可列头排序。
+- 进销存报表（汇总、单据列表）、经营分析的销售毛利单列「行折扣」（不含税，只用于查看，货款、净额、销售收入已是行折扣后的金额，后端不支持按它排序，「整单优惠」列口径不变）。
+- 打印模板（`utils/printTemplates.js`）增加原价、折扣率、折扣额、重量列和行折扣、合计重量字段。
+- 外部订单导入、报价转订单等由来源单据定价的不涉及行折扣。
 
 ## 分摊：`WholeDiscounts`
 

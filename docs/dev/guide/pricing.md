@@ -13,7 +13,7 @@ order: 18
 | 价格列（零售价、批发价1–8） | `wms_material.retail_price`、`wholesale_price1`–`8` | 物料表单、「销售 → 商品价格」批量调价 | `wms/model/PriceLevels`（0 零售价，1–8 批发价，`price(material, level)` / `setPrice`） |
 | 价格列设置（名称、是否启用） | `wms_price_level`（按租户） | 「物料管理 → 价格列设置」（`wms:material:priceLevel`） | `WmsPriceLevelService`：`list()`、`enabledLevels()`；新租户由 `WmsTenantInitializer` 初始化，默认启用零售价、批发价1–3 |
 | 客户价格等级 | `scm_customer.price_level`（0–8，对应价格列） | 客户表单 | 为空按零售价 |
-| 客户执行价（客户 × 物料） | `scm_customer_price` | 客户列表「执行价」（`CustomerPriceDrawer.vue`），Excel 导入导出（`customerPrices.js`） | `ScmCustomerPriceService.ofMaterials(customerId, materialIds)`、`export`、`importRows` |
+| 客户执行价（客户 × 物料 × 有效期） | `scm_customer_price`（`begin_date` / `end_date`，含当天，为空表示不限） | 客户列表「执行价」（`CustomerPriceDrawer.vue`），Excel 导入导出（`customerPrices.js`） | `ScmCustomerPriceService.ofMaterials(customerId, materialIds)`、`export`、`importRows` |
 | 销售价目表（客户专属 / 客户等级、有效期、起订量） | `scm_price_list` | 「销售 → 价目表」 | `ScmPriceListService.quote(materialId, customerId, qty, date)` |
 | 采购合同价 | `scm_purchase_contract_item` | 「采购寻源 → 采购合同」 | `ScmPurchaseContractService.active(supplierId, date)` |
 | 供货价格（阶梯价） | `scm_supplier_price` | 供应商「供货价格」 | `ScmQueryService.supplierPrice(supplierId, materialId)` + `effectivePrice(price, qty)` |
@@ -233,10 +233,37 @@ function onReferencePick(price) {
 
 前端页面拆为同目录子组件：库存分布 `QuickLookupStock.vue`、商品图片 `QuickLookupImages.vue`、价格历史 `QuickLookupHistory.vue`（内含 `PriceReference`），`lookup.js` 的 `kindOfPrice` 决定点击价格时打开哪种历史。已有库执行升级脚本 `sql/upgrade/20261111_quick_lookup.sql` 登记菜单和授权，见[升级](../deploy/upgrade)。测试 `QuickLookupTests`。
 
+## 客户执行价有效期
+
+issue #160。客户执行价（`scm_customer_price`）增加开始 / 结束日期（`begin_date` / `end_date`，含当天，为空表示不限），同一客户同一物料可有多段**不重叠**的价格（去掉了 客户 × 物料 的唯一约束，改为普通索引 `idx_customer_price_customer`；保存、导入时校验重叠和开始不晚于结束，`scm.error.customerPriceOverlap` / `customerPriceDateRange`），可提前设置未来的价格。
+
+- 开单默认价（`ScmPricingService.defaults`）按**单据日期**取当天有效的一段（`ScmCustomerPriceService.ofMaterials(customerId, materialIds, date)`，日期为空取今天），到期后自动不再取用；已开的单据保存的是当时的单价，不受影响。
+- 「执行价」抽屉显示有效状态（系统字典 `scm_price_validity`：未生效 / 生效中 / 已过期，按今天计算，`PriceValidity`，不存库）。
+- 客户资料合并时同一物料只保留一个客户的全部价格段（保留资料优先，`ScmPartnerMergeHandler`）。
+- 升级前的执行价没有日期，即长期有效。
+
+## 销售价格管控
+
+issue #160，`ScmSalesPriceGuard`，用户手册见 [折扣与销售价格管控](/manual/scm/price-control)。作用于手工录入的销售订单、所有销售订单草稿的修改、直接开单的销售出库（含草稿）；审核时对手工录入和由报价、商机生成的订单重新判断；由来源单据定价、没有经过修改的（外部导入、经销商订货、寄售结算，以及报价、商机生成时）保存时不校验。
+
+| 控制 | 规则 |
+| --- | --- |
+| 修改单价 `scm:sales:price` | 没有权限时单价（折前）必须等于开单默认价（按客户、物料、数量、单据日期，折算单据汇率和辅助单位后允许 0.001 的舍入差），取不到默认价的物料不限制，修改原单时可以保留原单的单价；页面上单价锁定为默认价、不能使用价格参考（`priceLocked`） |
+| 修改折扣 `scm:sales:discount` | 没有权限时不能填写行折扣和整单优惠（含抹零） |
+| 低于最低售价 | 价格控制方式增加「需审批」（`PriceControlMode.APPROVE`，只用于最低销售价，最高采购价按「提示」处理），按行折扣后、促销和整单优惠前的含税单价（折算本位币）比较 |
+| 低于成本价 | 业务参数「低于成本价销售」（`scm.sales.belowCost`，`BelowCostControl`：不控制（默认）/ 提示 / 禁止保存 / 需审批），按成交价（扣行折扣、促销、整单优惠后，不含税、本位币、基本单位）与物料当前的移动加权平均成本（`StockCostService.unitCosts`，没有成本记录时为参考成本价，成本为 0 的不比较）比较，赠品不比较；提示中的成本金额只对有「查看成本金额」（`wms:stock:cost`）权限的人显示 |
+| 豁免 | 有「允许低于最低售价」（`scm:sales:belowMinPrice`）/「允许低于成本价」（`scm:sales:belowCost`）权限的人员不受对应控制（超级管理员拥有全部权限，因此也不受「禁止保存」限制） |
+
+- 修改单价、修改折扣在后端保存时校验，草稿按保存草稿的人校验、审核时不再校验。
+- **需审批**：销售订单可以保存，审核时如果发布了「销售订单审核」流程，提交审批并带流程变量 `belowMinPrice` / `belowCost`（提交人有豁免权限时为 0）和 `lineDiscount`（`ScmFlowBusinesses` 中声明），可在设计器中按它设置条件分支（如等于 1 时增加主管审批）；没有发布流程时只能由有豁免权限的人员审核（内置给总经理，`scm.error.priceApprovalRequired`）。审核时按当时的成本重新判断，「禁止保存」的超限在审核时同样拒绝。
+- **直接开单**的销售出库没有审批流程：需审批的明细只能由有豁免权限的人员开单记账，或开启「进销存单据先存草稿」后保存草稿，由有权限的人员审核（`scm.error.priceNeedsSupervisor`）。
+- **日志**：提示、豁免、需审批（保存）、提交审批都通过 `framework/log/OperLogRecorder` 记入操作日志（标题「价格管控」，内容在「返回结果」中，事务提交后写入），禁止保存的由接口本身的操作日志记录失败原因。
+- **页面提示**：订单、直接开单表单调用 `POST /scm/pricing/check`（只读，按行返回超限类型、控制方式、是否豁免，`components/scm/salesPriceCheck.js` 防抖请求），采购订单仍按价格控制在前端提示。
+
 ## 客户执行价导入导出
 
 - 导出 `GET /scm/customer-price/export?customerId=&keyword=`（`scm:customer:list`）：`customerId` 为空导出全部客户，`keyword` 按客户编码 / 名称筛选；返回 `ScmCustomerPrice`（带客户、物料的编码名称、规格、单位），SQL 在 `ScmCustomerPriceMapper.xml`。
-- 导入 `POST /scm/customer-price/import`（`scm:customer:edit`，`@OperLog` 类型 `IMPORT`），请求体为通用的 `ImportRequest<CustomerPriceImportRow>`（客户编码、物料编码、执行价、税率、备注，校验消息 `scm.valid.customerPrice*`）。`ScmCustomerPriceService.importRows` 用通用的 `ImportExecutor.run` 逐行处理：校验客户 / 物料编码存在（物料按编码批量预加载，客户按编码缓存）、文件内 客户 × 物料 不重复，再按 客户 × 物料 新增或更新（`upsert`，税率、备注为空时清空）；任何一行出错时返回按行号的错误、整批不导入。文件中没有的执行价不变。
+- 导入 `POST /scm/customer-price/import`（`scm:customer:edit`，`@OperLog` 类型 `IMPORT`），请求体为通用的 `ImportRequest<CustomerPriceImportRow>`（客户编码、物料编码、执行价、税率、开始日期、结束日期、备注，校验消息 `scm.valid.customerPrice*`）。`ScmCustomerPriceService.importRows` 用通用的 `ImportExecutor.run` 逐行处理：校验客户 / 物料编码存在（物料按编码批量预加载，客户按编码缓存）、文件内 客户 × 物料 × 开始日期 不重复、与已有价格段不重叠（同一文件中重复、与已有价格段重叠时整批不导入），再按 客户 × 物料 × 开始日期 新增或更新（`upsert`，税率、结束日期、备注为空时清空）；任何一行出错时返回按行号的错误、整批不导入。文件中没有的执行价不变。
 - 前端 `components/scm/customerPrices.js`：`CUSTOMER_PRICE_COLUMNS(withCustomer)` 是导入导出共用的列（客户列表的批量导入导出含客户编码列，单个客户的抽屉中不含，导入时由抽屉补上当前客户编码），`exportCustomerPriceRows(params, name)` 在导入列之后追加客户名称、物料名称、规格、单位，用 `writeExcel` 生成文件，导出的文件改完可以直接导入。
 
 ## 新增一种价格来源
