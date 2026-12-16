@@ -85,6 +85,7 @@ Release 中还有后端 jar（`lemon-erp-<版本>.jar`）、前端静态文件�
 | `REDIS_PASSWORD` | 必填 | Redis 密码 |
 | `JWT_SECRET` | 必填 | 登录令牌签名密钥，至少 32 字节，用 `openssl rand -base64 48` 生成 |
 | `LEMON_AI_SECRET_KEY` | 空 | 加密保存「AI 设置」中 API Key 的密钥，为空时使用 `JWT_SECRET`；更换后需要在 AI 设置中重新填写 API Key |
+| `LEMON_SECRET_KEY` | 空 | 加密保存「存储配置」中对象存储 SecretKey 的密钥，为空时使用 `JWT_SECRET`；更换后需要在存储配置中重新填写 SecretKey。与 `LEMON_AI_SECRET_KEY` 互不影响，见 [生产环境部署 · 文件存储](./production#文件存储) |
 | `LEMON_TENANT_ENABLED` | `false` | 开启 SaaS 多租户，开启后登录需要填写租户「柠檬科技」，见 [SaaS 多租户](../architecture/tenant) |
 | `LEMON_DEMO_ENABLED` | `false` | 开启演示模式（只能查看），见 [搭建演示环境](./demo) |
 | `LEMON_MINIAPP_APP_ID` | 空 | 微信小程序（`lemon-mp`）的 AppID，不用小程序时留空 |
@@ -109,7 +110,7 @@ Release 中还有后端 jar（`lemon-erp-<版本>.jar`）、前端静态文件�
 
 - 构建阶段使用 `eclipse-temurin:17-jdk` 和项目自带的 Gradle Wrapper 执行 `:lemon-admin:bootJar`，Gradle 依赖缓存在 BuildKit 缓存中，再次构建不会重新下载；
 - 运行阶段使用 `eclipse-temurin:17-jre`，安装了 `fonts-noto-cjk` 中文字体——单据打印由 JasperReports 生成 PDF，排版时需要中文字体测量文字宽度，见 [生产环境配置](./production#中文字体)；
-- 默认 `SPRING_PROFILES_ACTIVE=prod`、`TZ=Asia/Shanghai`，上传文件（头像、商品图片）和业务附件保存在 `/data/uploads`、`/data/attachments`（`docker-compose.yml` 中挂载为 `lemon-files` 卷）；
+- 默认 `SPRING_PROFILES_ACTIVE=prod`、`TZ=Asia/Shanghai`，上传文件（头像、商品图片）和业务附件保存在 `/data/uploads`、`/data/attachments`（`docker-compose.yml` 中挂载为 `lemon-files` 卷）；在「系统管理 → [存储配置](/manual/system/storage)」中改用对象存储后，新文件保存到对象存储，切换前的旧文件仍在该卷中，迁移完成之前不要删除；
 - 健康检查访问 `GET /api/auth/config`，启动后 2 分钟内不计失败次数。
 
 ### 前端镜像

@@ -14,7 +14,7 @@
 | 后端 `lemon-erp.jar` | Spring Boot 可执行 jar，默认端口 8080，接口前缀 `/api`，使用 prod 配置 |
 | MySQL 8 | 业务库，包含 `init.sql` 创建的业务表和 Flowable 自动创建的 `ACT_*` 表 |
 | Redis | 登录会话、权限、字典、参数缓存 |
-| 本地磁盘 | 头像（`UPLOAD_PATH`）、业务附件（附件目录），需要持久化和备份 |
+| 本地磁盘 / 对象存储 | 头像、商品图片（`UPLOAD_PATH`）和业务附件（附件目录）默认保存在本地磁盘，需要持久化和备份；也可以在「系统管理 → 存储配置」中改用阿里云 OSS、腾讯云 COS、MinIO 等 S3 兼容对象存储，见 [生产环境部署 · 文件存储](./production#文件存储) |
 
 微信小程序（`lemon-mp`）发布在微信平台上，不部署到服务器，通过 HTTPS 域名访问同一个 Nginx 的 `/api/`。
 
@@ -40,7 +40,7 @@
 | `JWT_SECRET` | 随机生成，至少 32 字节，妥善保管 |
 | 数据库连接串 | 带 `nullCatalogMeansCurrent=true`、`serverTimezone=Asia/Shanghai`，账号有建表权限 |
 | Redis | 设置密码；与其他系统共用时使用单独的库 |
-| 文件目录 | `UPLOAD_PATH` 和附件目录使用绝对路径，持久化并纳入备份 |
+| 文件目录 | `UPLOAD_PATH` 和附件目录使用绝对路径，持久化并纳入备份；使用对象存储时确认测试连通、设置好桶的权限，并设置固定的 `LEMON_SECRET_KEY`（可选） |
 | Nginx | `/api/` 转发并设置 `X-Forwarded-For`；`client_max_body_size` 调大；启用 HTTPS |
 | 时区 | 服务器、JVM、MySQL 时区一致（如 `Asia/Shanghai`），影响单据日期、定时任务执行时间 |
 | 中文字体 | 服务器已安装中文字体（`fc-list :lang=zh` 有输出），启动日志中没有「服务器没有能显示中文的字体」的警告；打印一张单据确认 PDF 正常 |

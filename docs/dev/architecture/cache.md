@@ -44,6 +44,7 @@ public interface CacheService {
 | `settings:all` | 系统参数 | 参数设置中修改过的参数 | 12 小时 | `SysConfigService.CACHE_KEY` |
 | `bizrule:` | 业务参数 | 按租户缓存的业务参数（修改过的），key 为 `bizrule:{租户ID}` | 12 小时 | `SysBizRuleService.CACHE_KEY` |
 | `company:` | 企业信息 | 各租户的[企业信息](../guide/company)（`sys_company` 一行：名称、税号、开票信息、纳税人类型、会计制度），key 为 `company:{租户ID}` | 12 小时，保存时清理（立即一次、事务提交后再一次） | `SysCompanyService.CACHE_KEY` |
+| `storage:configs` | 存储配置 | 全部[对象存储配置](./file#存储配置)（SecretKey 为密文） | 12 小时，修改时清理（立即一次、事务提交后再一次） | `SysStorageConfigService.CACHE_KEY` |
 | `im:token:` | 第三方集成令牌 | 钉钉、企业微信、飞书应用的 access_token，key 为 `im:token:{租户ID}:{平台}` | 平台返回的有效期减 5 分钟，保存集成配置时清理 | `ImHttp.TOKEN_KEY` |
 | `im:state:` | 第三方授权 | 授权登录 / 绑定的 `State`（租户、平台、用途、用户、登录后进入的页面），key 为 `im:state:{随机数}` | 10 分钟，回调时删除（一次有效） | `SysImAuthService.STATE_KEY` |
 | `tenant:reset:` | 账套初始化 | 正在执行[账套初始化](./tenant#账套初始化)的租户，key 为 `tenant:reset:{租户ID}`，存在期间拒绝本租户登录 | 1 小时，结束时删除 | `TenantResetGuard.KEY` |
@@ -68,7 +69,7 @@ private String failKey(String username) {
 }
 ```
 
-按租户保存的整体数据直接以租户 ID 作 key，例如业务参数 `bizrule:{租户ID}`（`SysBizRuleService`，没有租户上下文时按平台租户）、第三方集成的 access_token `im:token:{租户ID}:{平台}`。第三方授权的 `im:state:` 以随机数作 key，租户 ID 保存在值中，回调时据此设置租户上下文。微信小程序所有租户共用一个，`mp:token` 不带租户；`mp:session:` 以随机数作 key，值只有 openid，租户在选择租户或绑定时确定。以全局唯一 ID（用户 ID、会话 ID）作 key，或缓存平台共享的数据（系统字典、参数设置）时不需要带租户；业务字典每个租户一份，缓存键带租户 ID。
+按租户保存的整体数据直接以租户 ID 作 key，例如业务参数 `bizrule:{租户ID}`（`SysBizRuleService`，没有租户上下文时按平台租户）、第三方集成的 access_token `im:token:{租户ID}:{平台}`。第三方授权的 `im:state:` 以随机数作 key，租户 ID 保存在值中，回调时据此设置租户上下文。微信小程序所有租户共用一个，`mp:token` 不带租户；`mp:session:` 以随机数作 key，值只有 openid，租户在选择租户或绑定时确定。以全局唯一 ID（用户 ID、会话 ID）作 key，或缓存平台共享的数据（系统字典、参数设置、存储配置）时不需要带租户；业务字典每个租户一份，缓存键带租户 ID。
 
 ## 进程内缓存
 

@@ -17,7 +17,7 @@ order: 5
 
 - 业务表都有 `tenant_id BIGINT NOT NULL DEFAULT 1` 列，唯一约束为「原有列 + `tenant_id`」，编码、单号在租户内唯一（如 `UNIQUE KEY uk_warehouse_code (code, tenant_id)`）。
 - 开启后注册 MyBatis-Plus 的 `TenantLineInnerInterceptor`（处理器 `LemonTenantLineHandler`）：所有 SQL，包括 mapper XML 中的 JOIN、子查询、UNION，都自动追加 `tenant_id = 当前租户`；INSERT 自动填充 `tenant_id`。实体类中不需要 `tenantId` 字段，业务代码不需要关心租户。
-- 平台共享的表没有 `tenant_id` 列，登记在 `TenantProperties.ignoreTables`：菜单（`sys_menu`）、字典类型（`sys_dict_type`）、定时任务（`sys_job`、`sys_job_log`）、租户与套餐（`sys_tenant`、`sys_tenant_package`、`sys_tenant_package_menu`）、系统参数（`sys_config`），以及只以全局唯一 ID 关联的关系表（`sys_user_role`、`sys_role_menu`、`sys_role_dept`）。
+- 平台共享的表没有 `tenant_id` 列，登记在 `TenantProperties.ignoreTables`：菜单（`sys_menu`）、字典类型（`sys_dict_type`）、定时任务（`sys_job`、`sys_job_log`）、租户与套餐（`sys_tenant`、`sys_tenant_package`、`sys_tenant_package_menu`）、系统参数（`sys_config`）、存储配置（`sys_storage_config`），以及只以全局唯一 ID 关联的关系表（`sys_user_role`、`sys_role_menu`、`sys_role_dept`）。
 - 字典数据（`sys_dict_data`）有 `tenant_id` 列，但同样登记在 `ignoreTables` 中、不由拦截器处理，由 `SysDictService` 按字典种类指定租户，见下文「字典」。
 - Flowable 的 `ACT_*` / `FLW_*` 表不由拦截器处理，引擎按自己的 `TENANT_ID_` 隔离（见下文「工作流」）。
 
@@ -59,7 +59,7 @@ long total = TenantContext.callIgnore(() -> mapper.selectCount(null));
 
 - 不受套餐限制，可以管理租户和套餐；
 - 超级管理员 = 平台租户中的 `admin` 角色；
-- 菜单、字典管理、参数设置、租户与套餐、服务监控、缓存监控、定时任务是平台专属功能（`PlatformFeatures`，按权限前缀 `sys:menu:`、`sys:dict:`、`sys:config:`、`sys:tenant`、`monitor:server:`、`monitor:cache:`、`monitor:job:` 判断），不能加入套餐，其他租户的用户即使被分配也不生效。「业务字典」（`sys:bizdict:*`）不是平台专属功能，可以加入套餐，由租户管理员维护本租户的业务字典。
+- 菜单、字典管理、参数设置、存储配置、租户与套餐、服务监控、缓存监控、定时任务是平台专属功能（`PlatformFeatures`，按权限前缀 `sys:menu:`、`sys:dict:`、`sys:config:`、`sys:storage:`、`sys:tenant`、`monitor:server:`、`monitor:cache:`、`monitor:job:` 判断），不能加入套餐，其他租户的用户即使被分配也不生效。「业务字典」（`sys:bizdict:*`）不是平台专属功能，可以加入套餐，由租户管理员维护本租户的业务字典。
 - 编码规则、打印模板（含上传的 JRXML、套打底图）、业务参数、自定义字段、凭证科目设置按租户保存，新租户没有保存过时使用默认值，不需要初始化；其中**上传 JRXML 只允许平台租户**（JRXML 中的表达式在服务器上执行），其他租户只能用可视化配置调整打印版式。
 
 ## 字典

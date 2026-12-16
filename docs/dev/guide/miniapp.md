@@ -561,7 +561,7 @@ npm run i18n:check
 runAction(() => changeOpportunityStage(o.id, data), { success: t('crm.opportunity.stageChanged'), then: () => paged.refresh() })
 ```
 
-其他工具：`utils/format.js` 的 `money`（千分位两位小数）、`price`（单价，千分位、2 到 4 位小数）、`qty`（最多 4 位小数）、`shortMoney`（中文按万 / 亿，英文按 K / M）、`shortTime`、`today(offsetDays)`、`period()`（`yyyyMM` 整数）；`utils/request.js` 的 `fileUrl(path)` 把后端文件地址（头像等）转为完整地址。
+其他工具：`utils/format.js` 的 `money`（千分位两位小数）、`price`（单价，千分位、2 到 4 位小数）、`qty`（最多 4 位小数）、`shortMoney`（中文按万 / 亿，英文按 K / M）、`shortTime`、`today(offsetDays)`、`period()`（`yyyyMM` 整数）；`utils/request.js` 的 `fileUrl(path)` 把后端文件地址（头像等）转为完整地址：`http(s)://` 开头的（对象存储的公开访问域名）原样使用，`/api/` 开头的（本地磁盘 `/api/files/`、对象存储转发 `/api/storage/`）补上后端地址。
 
 ## 快速开单与成本显示
 
@@ -729,7 +729,7 @@ uni.requestSubscribeMessage({ tmplIds: templateIds })
 | --- | --- |
 | 后端 HTTPS 域名 | 正式版只能访问 HTTPS 域名，见 [生产环境配置](../deploy/production#微信小程序) |
 | 后端配置 | `LEMON_MINIAPP_APP_ID`、`LEMON_MINIAPP_APP_SECRET`，需要审批提醒时配置 `LEMON_MINIAPP_SUBSCRIBE_TEMPLATE_ID` |
-| 服务器域名 | 微信公众平台「开发管理 → 开发设置 → 服务器域名」中，把后端域名（如 `https://erp.example.com`）同时登记为 **request 合法域名**、**uploadFile 合法域名**（跟进照片上传）和 **downloadFile 合法域名**（跟进照片下载） |
+| 服务器域名 | 微信公众平台「开发管理 → 开发设置 → 服务器域名」中，把后端域名（如 `https://erp.example.com`）同时登记为 **request 合法域名**、**uploadFile 合法域名**（跟进照片上传）和 **downloadFile 合法域名**（跟进照片下载）。「系统管理 → 存储配置」中使用对象存储并填写了公开访问域名（CDN）时，头像、商品图片从该域名加载，把该域名也加入 downloadFile 合法域名；没有填写时图片经后端转发，不需要另外登记 |
 | 订阅消息 | 「功能 → 订阅消息」中选用模板，见上文 |
 | 用户隐私保护指引 | 在公众平台「设置 → 服务内容声明 → 用户隐私保护指引」中如实声明用到的个人信息（如写跟进时拍照、从相册选择照片），未声明的隐私接口在正式版中会调用失败 |
 

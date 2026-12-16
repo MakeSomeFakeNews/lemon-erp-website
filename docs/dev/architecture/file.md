@@ -4,23 +4,25 @@ order: 11
 
 # 文件与附件
 
-柠檬ERP 的文件分为两类，分别存放在两个目录，访问方式和安全要求完全不同：
+柠檬ERP 的文件分为两类，访问方式和安全要求完全不同：
 
-| 类别 | 示例 | 存储目录 | 访问方式 |
-| --- | --- | --- | --- |
-| 公开文件 | 用户头像、商品图片 | `lemon.upload.path`（默认 `./uploads`，prod 为 `UPLOAD_PATH`） | `GET /api/files/**` 直接访问，不需要登录 |
-| 业务附件 | 合同、简历、原始凭证、物料图纸 | `lemon.upload.attachment-path`（默认 `./attachments`） | 不能直接访问，只能通过附件接口下载，按业务记录的功能权限和数据权限校验 |
+| 类别 | 示例 | 本地磁盘（默认） | 对象存储 | 访问方式 |
+| --- | --- | --- | --- | --- |
+| 公开文件 | 用户头像、商品图片 | `lemon.upload.path`（默认 `./uploads`，prod 为 `UPLOAD_PATH`） | `[前缀/]public/{租户ID}/` | 不需要登录：本地为 `GET /api/files/**`，对象存储为公开访问域名或后端转发 `GET /api/storage/**` |
+| 业务附件 | 合同、简历、原始凭证、物料图纸 | `lemon.upload.attachment-path`（默认 `./attachments`） | `[前缀/]private/{租户ID}/` | 不能直接访问，只能通过附件接口下载，按业务记录的功能权限和数据权限校验后由后端转发 |
 
-两个目录都在本地磁盘，由 `framework/file/FileStorageService` 读写。多实例部署时需要挂载同一个共享存储（NFS 等）。
+两类文件都经 `framework/file/FileStorageService` 保存、读取、删除，保存在**当前使用的存储**中：默认是本地磁盘，平台超级管理员可以在「系统管理 → 存储配置」中改用 S3 兼容的对象存储（阿里云 OSS、腾讯云 COS、华为云 OBS、七牛 Kodo、MinIO、AWS S3 等），见下文「[存储方式](#存储方式)」。使用本地磁盘时多实例部署需要挂载同一个共享存储（NFS 等），使用对象存储则不需要。
+
+打印模板的 JRXML 和套打底图、数电票 XML、Excel 导入、AI 识别的图片不落盘（存库或只在内存中处理），不经过文件存储。
 
 ## 公开文件
 
 `FileStorageService.storeImage(file, dir, maxSize)`：
 
 - 只接受 `png`、`jpg`、`jpeg`、`gif`、`webp`，且 Content-Type 为 `image/*`；
-- 按 `{业务目录}/{yyyy}/{MM}/{uuid}.{扩展名}` 保存，返回可直接访问的 URL，如 `/api/files/avatar/2026/10/xxx.png`；
-- `WebMvcConfig` 把 `/files/**` 映射到上传根目录，`SecurityConfig` 对 GET `/files/**` 放行；
-- `copyImage(url, dir)` 把一张公开图片复制到同一业务目录（新文件名随机，如复制物料时复制商品图片），`deleteImage(url)` 删除公开图片（URL 不在公开目录下或删除失败时忽略）。
+- 按 `{业务目录}/{yyyy}/{MM}/{uuid}.{扩展名}` 保存到当前使用的存储，返回可直接访问的 URL 并由业务保存在记录中：本地磁盘如 `/api/files/avatar/2026/10/xxx.png`，对象存储为 `公开访问域名/对象键` 或 `/api/storage/{配置ID}/对象键`；
+- 本地磁盘：`WebMvcConfig` 把 `/files/**` 映射到上传根目录，`SecurityConfig` 对 GET `/files/**` 放行；
+- `copyImage(url, dir)` 把一张公开图片复制到同一业务目录（新文件名随机，保存到当前使用的存储；同一存储内用服务端复制，跨存储时读出再写入，如复制物料时复制商品图片），`deleteImage(url)` 在图片所在的存储中删除（无法识别的 URL 或删除失败时忽略）。
 
 目前使用公开文件的：用户头像（`avatar/`）、物料的商品图片（`material/`，`WmsMaterialImageService`，见 [物料资料与批次管理](../guide/material#商品图片)）。商品图片本来就要对外展示（后续电商小程序直接使用 URL），文件名为随机 UUID，不能枚举。
 
@@ -34,8 +36,8 @@ order: 11
 
 - 单个文件大小上限取参数「附件大小上限（MB）」（默认 20，最大 100；`spring.servlet.multipart.max-file-size` 为 100MB 兜底）；
 - 禁止可执行文件和脚本：`exe`、`bat`、`cmd`、`com`、`msi`、`sh`、`ps1`、`vbs`、`js`、`jar`、`dll`、`scr`、`html`、`htm`、`svg`、`php`、`jsp`，扩展名只能是 0~10 位小写字母数字；
-- 按 `{yyyy}/{MM}/{uuid}.{扩展名}` 保存在附件目录，数据库（`sys_attachment`）记录原文件名、大小、存储路径、所属业务类型和业务 ID；
-- 解析存储路径时校验不能跳出附件目录。
+- 按 `{yyyy}/{MM}/{uuid}.{扩展名}` 保存到当前使用的存储（本地附件目录，或对象存储的 `[前缀/]private/{租户ID}/` 下），数据库（`sys_attachment`）记录原文件名、大小、所在存储（`storage_id`，为空表示本地磁盘）、存储路径（`storage_path`：本地为相对附件目录的路径，对象存储为对象键）、所属业务类型和业务 ID；
+- 读取（`openAttachment`）、删除（`deleteAttachment`）都按记录中的 `storage_id` 在附件所在的存储中进行；解析本地存储路径时校验不能跳出附件目录。
 
 附件接口（system 模块 `SysAttachmentController`，路径 `/api/system/attachment`）：
 
@@ -129,6 +131,75 @@ public class WmsRecordTypes implements RecordTypeProvider {
 <AttachmentPanel ref="attachRef" biz-type="fin_claim" :biz-id="form.id" editable deferred thumbnails :initial-files="aiFiles" />
 ```
 
+## 存储方式
+
+### 结构
+
+| 类 / 接口（`framework/file`） | 说明 |
+| --- | --- |
+| `FileStorageService` | 业务代码唯一的入口：公开图片 `storeImage` / `copyImage` / `deleteImage`，附件 `storeAttachment` / `openAttachment` / `deleteAttachment`；按当前使用的配置选择保存位置，按文件记录的位置读取、删除 |
+| `FileStore` | 一个存储位置（本地目录或对象存储的桶）的基本读写：`put`、`get`（返回 `StoredObject`，调用方负责关闭）、`exists`、`delete`、`copy`（同一存储内复制），键为存储内用 `/` 分隔的相对路径 |
+| `LocalFileStore` | 本地磁盘实现，公开图片目录和附件目录各一个 |
+| `S3FileStore` | S3 兼容对象存储实现（AWS SDK v2 S3，版本见 `gradle/libs.versions.toml` 的 `aws-sdk`，HTTP 客户端为 SDK 默认的 Apache HttpClient 5）。只在服务端要求时计算 / 校验 CRC 校验和（`WHEN_REQUIRED`：新版 SDK 默认总是计算，部分国内服务商的 S3 兼容接口不支持） |
+| `FileStoreFactory` | 按配置创建 `FileStore`，默认实现 `S3FileStoreFactory`；创建的客户端由 `FileStorageService` 按配置 ID 缓存在内存中，连接参数变化时重建 |
+| `StorageConfigProvider` | 对象存储配置的来源，由系统模块的 `SysStorageConfigService` 实现（表 `sys_storage_config`，带缓存）；`markUsed` 在配置保存第一个文件时标记为已使用。没有实现或没有配置时只使用本地磁盘 |
+| `ImageReferences` | 保存了公开图片 URL 的业务表，由各模块实现，迁移本地文件时据此找到并改写 URL，见下文 |
+
+对象键格式：
+
+| 存储 | 公开图片 | 附件 |
+| --- | --- | --- |
+| 本地磁盘（没有存储配置，或改用本地磁盘时） | `lemon.upload.path/{目录}/yyyy/MM/{uuid}.{扩展名}`，URL `/api/files/...` | `lemon.upload.attachment-path/yyyy/MM/{uuid}.{扩展名}`，`storage_id` 为空、`storage_path` 为相对路径 |
+| S3 兼容对象存储 | 对象键 `[前缀/]public/{租户ID}/{目录}/yyyy/MM/{uuid}.{扩展名}`；填写了公开访问域名时 URL 为 `域名/对象键`，否则为 `/api/storage/{配置ID}/对象键` | 对象键 `[前缀/]private/{租户ID}/yyyy/MM/{uuid}.{扩展名}`，`storage_id` 为配置 ID、`storage_path` 为对象键 |
+
+对象键带租户 ID，便于按租户区分；[账套初始化](./tenant#账套初始化)删除附件、商品图片时按每个文件所在的存储删除（`SysTenantDataCleaner`、`WmsTenantDataCleaner`）。
+
+### 存储配置
+
+「系统管理 → 存储配置」（`sys:storage:list` / `add` / `edit` / `remove` / `migrate`）是平台专属功能（`PlatformFeatures` 前缀 `sys:storage:`），只有超级管理员使用，所有租户共用，表 `sys_storage_config` 没有 `tenant_id`，登记在 `TenantProperties.ignoreTables`。页面操作见用户手册 [存储配置](/manual/system/storage)。
+
+- **字段**：名称、服务商（`StorageVendor`，只用于页面带出服务地址格式、示例区域和访问风格的建议值，见 `views/system/storage/vendors.js`）、服务地址（没有协议时补 `https://`）、区域（为空时为 `us-east-1`）、桶、AccessKey、SecretKey、访问风格（`path_style`，路径风格 / 虚拟主机风格，MinIO 用路径风格）、公开访问域名（CDN，可选）、路径前缀（可选）、`is_default`（当前使用，同时最多一个）、`used`（保存过文件）。
+- **测试连通**：上传一个小文件、读回比对后删除。**设为当前使用**先测试连通再切换，之后新上传的文件保存到这里；**改用本地磁盘**取消当前使用的对象存储。没有当前使用的对象存储时使用本地磁盘（`lemon.upload.*`）。
+- **SecretKey**：用 `framework/crypto/SecretCipher` 加密保存（AES-256-GCM，`enc:` + Base64），密钥取 `lemon.secret-key`（环境变量 `LEMON_SECRET_KEY`），为空时取 `lemon.jwt.secret`。加解密算法在 `AesGcmCipher`，AI 设置的 API Key 共用同一实现，但密钥仍为 `lemon.ai.secret-key`（`LEMON_AI_SECRET_KEY`），两者互不影响。列表、详情只返回掩码（前 3 位 + `****` + 后 4 位），修改时为空表示不改，测试连通时为空则用已保存的。更换加密密钥后已保存的 SecretKey 无法解密，存取文件时提示在存储配置中重新填写（`framework.error.storageSecretInvalid`）。
+- **切换存储不影响旧文件**：每个文件记住所在的存储。附件按 `sys_attachment.storage_id` 读取；图片按 URL 判断：`/api/files/` 开头为本地磁盘，`/api/storage/{配置ID}/` 为对应配置，其他按各配置的公开访问域名前缀匹配。删除、复制都在文件所在的存储中进行。
+- **不能删除的配置**：当前使用的配置；保存过文件的配置——附件记录和图片 URL 都指向它，删除后这些文件无法读取，所以不提供「停用」，不再使用时切换到其他存储即可。保存过文件的配置也不能修改路径前缀（转发地址据此判断 `public/` 范围）；服务地址、桶、密钥可以修改（如桶迁移到新区域后改地址），修改后旧文件按新地址读取。
+- **缓存**：配置缓存在 `storage:configs`（`CacheService`，12 小时，SecretKey 为密文，已登记到缓存监控），修改后立即清理并在事务提交后再清理一次。
+
+### 公开访问与下载
+
+- **公开图片**：填写公开访问域名时，需要在服务商控制台把 `前缀/public/` 设为公共读（或配置 CDN 回源），`private/` 保持私有；不填写时桶可以完全私有，图片由 `StorageFileController`（`GET /api/storage/{配置ID}/**`，不需要登录）从对象存储读出后转发，带 30 天缓存头，只能读取该配置 `前缀/public/` 下的文件，不能借此读取附件。
+- **附件**：始终由后端读取对象后转发，与本地磁盘相同的权限校验和文件名，前端不需要跨域访问对象存储，也不暴露签名 URL。
+- **前端**：直接使用返回的完整 URL（Web 端 `<img>`；小程序 `utils/request.js` 的 `fileUrl` 对 `http(s)://` 开头的地址原样使用，`/api/` 开头的补上后端地址）。小程序使用 CDN 域名时要在微信公众平台把该域名加入 downloadFile 合法域名。
+
+### 迁移本地文件
+
+存储配置页面的「迁移本地文件」（`sys:storage:migrate`，`SysStorageMigrationService`，处理所有租户）把本地磁盘中已有的附件和图片复制到当前使用的对象存储：
+
+- 附件复制到 `[前缀/]private/{租户ID}/原相对路径`，改写 `sys_attachment` 的 `storage_id`、`storage_path`；
+- 图片复制到 `[前缀/]public/{租户ID}/原相对路径`，改写所有引用它的 URL。引用 URL 的表由各模块实现 `framework/file/ImageReferences`：`listByPrefix(前缀, after, limit)` 按 URL 排序分批列出、`countByPrefix` 统计、`replaceUrl(旧, 新)` 改写所有租户中的引用（跨租户的平台操作）。已有实现：`SysUserImageReferences`（头像 `sys_user.avatar`）、`WmsImageReferences`（商品图片 `wms_material_image.url` 和物料主图 `wms_material.image_url`）；
+- 每次请求处理 50 个文件（`SysStorageMigrationService.BATCH`），返回本批迁移数、跳过数和下一批的位置，页面按返回的位置循环调用并显示进度，可以中途停止；本地文件已不存在的跳过（记录不变）；
+- 本地文件不删除，确认无误后可手工清理。也可以不迁移：旧文件仍从本地磁盘读取。
+
+不使用页面迁移时（如文件很多，想用命令行工具同步），见 [生产环境部署 · 文件存储](../deploy/production#文件存储) 中的手工迁移方法。
+
+### 新增使用文件存储的业务
+
+- 公开图片用 `storeImage(文件, 业务目录, 大小上限)` 保存 URL，删除记录时 `deleteImage(url)`（在事务提交后），并实现 `ImageReferences` 让迁移能找到、改写 URL；
+- 非公开文件优先挂成附件（`RecordTypeProvider`，见上文「业务附件」）；
+- 不要直接读写 `lemon.upload.*` 目录，也不要自己创建对象存储客户端。
+
+### 测试
+
+`StorageTests`（`lemon-admin` 集成测试）覆盖配置增删改、SecretKey 掩码与密文、测试连通、切换存储后新旧文件分别按所在存储读取、转发地址不能读取附件、公开域名 URL、按 URL 删除、跨存储复制、保存过文件的配置不能删除和改前缀、迁移本地文件、权限。对象存储用测试中的 `InMemoryFileStoreFactory`（服务地址主机以 `.memory.test` 结尾时为内存中的桶），不依赖外网和 Docker。
+
+真实服务可以在本机用 MinIO 手工验证：
+
+```bash
+docker run -d --name lemon-minio -p 9000:9000 minio/minio server /data
+```
+
+先用 `mc mb` 建桶，再在页面中新建服务商为 MinIO 的配置：服务地址 `http://127.0.0.1:9000`，AccessKey / SecretKey 为 `minioadmin`，访问风格为路径风格。
+
 ## Excel 导入导出
 
 Excel 的生成和解析都在前端完成（ExcelJS），后端只接收 JSON：
@@ -151,6 +222,6 @@ public R<ImportResult> importRows(@Valid @RequestBody ImportRequest<WmsMaterial>
 
 ## 部署注意
 
-- 两个目录都要持久化（容器部署时挂载卷）并纳入备份；
-- 附件目录不要放在 Nginx 的静态目录下，也不要配置任何直接访问它的路径；
+- 使用本地磁盘时两个目录都要持久化（容器部署时挂载卷）并纳入备份；改用对象存储后，切换前的旧文件仍从本地磁盘读取，迁移完成之前不能删除这两个目录；
+- 附件目录不要放在 Nginx 的静态目录下，也不要配置任何直接访问它的路径；对象存储的 `private/` 保持私有；
 - Nginx 默认的请求体上限只有 1MB，需要调大 `client_max_body_size`，见 [Nginx 配置](../deploy/nginx)。

@@ -77,11 +77,13 @@ com.lemon.erp.framework
 ├── code          DocNoCatalog：模块声明的单据编号类型
 ├── company       CompanyProfileProvider、CompanyProfile、TaxpayerType、AccountingStandard、AccountingStandardHandler：企业信息（纳税人类型、会计制度）契约
 ├── config        MyBatis-Plus（含自动填充制单人的 CreateByInnerInterceptor）、Security、JWT、Jackson、异步 / 定时 / 重试、上传目录、静态资源映射；I18nConfig（messageSource、按 Accept-Language 解析语言）
+├── crypto        SecretCipher、AesGcmCipher：平台密钥（如存储配置的 SecretKey）的 AES-256-GCM 加密
 ├── data          单据开发公共组件：StatusTransitions（按原状态条件流转）、DetailLines（明细行整体替换）、Queries（只取前几条）、SortParam / Sorts / Sort（列头排序的白名单校验）
 ├── demo          演示模式：DemoProperties、DemoModeInterceptor（只读拦截）
 ├── dict          DictLookup：按当前租户校验业务字典的取值（由系统模块实现）
 ├── excel         Excel 导入：ImportExecutor、ImportRequest、ImportResult
-├── file          FileStorageService：头像等公开文件、业务附件的本地存储
+├── file          FileStorageService：头像等公开图片、业务附件的存储；FileStore（LocalFileStore 本地磁盘、S3FileStore 对象存储）、
+│                 StorageConfigProvider（存储配置，由系统模块实现）、ImageReferences（迁移时改写图片 URL）
 ├── finance       ExchangeRateProvider、PartnerBalanceProvider（由财务模块实现）
 ├── ip            IpLocationService（ip2region 离线库）
 ├── job           JobHandler、JobParams：定时任务契约

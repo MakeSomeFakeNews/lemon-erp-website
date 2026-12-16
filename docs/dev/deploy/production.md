@@ -45,8 +45,9 @@ logging:
 | `REDIS_PASSWORD` | 是 | `***` | Redis 没有密码时也要设置为空字符串 |
 | `REDIS_DATABASE` | 否 | `0` | 与其他系统共用 Redis 时指定单独的库 |
 | `JWT_SECRET` | 是 | 64 位随机字符串 | 至少 32 字节，见下文 |
-| `UPLOAD_PATH` | 是 | `/data/lemon-erp/uploads` | 头像、商品图片等公开文件目录，需要持久化并备份 |
-| `LEMON_UPLOAD_ATTACHMENTPATH` | 建议 | `/data/lemon-erp/attachments` | 业务附件目录，默认是工作目录下的 `./attachments` |
+| `LEMON_SECRET_KEY` | 否 | 64 位随机字符串 | 加密保存「存储配置」中对象存储 SecretKey 的密钥，为空时使用 `JWT_SECRET`，见下文「文件存储」 |
+| `UPLOAD_PATH` | 是 | `/data/lemon-erp/uploads` | 头像、商品图片等公开文件目录（使用本地磁盘时），需要持久化并备份 |
+| `LEMON_UPLOAD_ATTACHMENTPATH` | 建议 | `/data/lemon-erp/attachments` | 业务附件目录（使用本地磁盘时），默认是工作目录下的 `./attachments` |
 | `LEMON_TENANT_ENABLED` | 否 | `false` | 是否开启 SaaS 多租户 |
 | `LEMON_DEMO_ENABLED` | 否 | `false` | 是否开启演示模式（只能查看），见 [搭建演示环境](./demo) |
 | `LEMON_MINIAPP_APP_ID` / `LEMON_MINIAPP_APP_SECRET` | 否 | `wx0123456789abcdef` / `***` | 微信小程序的 AppID / AppSecret，不用小程序时不设置 |
@@ -195,12 +196,58 @@ fc-list :lang=zh
 | --- | --- |
 | 缓存 | 必须使用 Redis（`lemon.cache.type=redis`），内存缓存不支持多实例 |
 | JWT 密钥 | 所有实例相同 |
-| 文件目录 | `UPLOAD_PATH` 和附件目录挂载同一个共享存储（NFS 等），或改造 `FileStorageService` 使用对象存储 |
+| 文件存储 | 使用本地磁盘时，`UPLOAD_PATH` 和附件目录挂载同一个共享存储（NFS 等）；或在「系统管理 → 存储配置」中改用对象存储，见下文「文件存储」 |
 | 定时任务 | 只在一个实例上 `LEMON_JOB_ENABLED=true`，其他实例为 `false`，否则任务会在每个实例上各执行一次 |
 | 流程引擎 | Flowable 共用同一个数据库，多实例之间由引擎的乐观锁保证一致 |
 | 第三方集成 | 授权登录的 state（`im:state:`）和应用 access_token 在缓存中，发起授权与回调可能落在不同实例，必须使用 Redis |
 | 微信小程序 | 登录会话（`mp:session:`）和 access_token（`mp:token`）在缓存中，登录与选择租户、绑定可能落在不同实例，必须使用 Redis |
 | 智能（AI） | 问数的流式回答、数据整理任务、报告生成都在接收请求的实例的进程内线程池中执行，不需要会话保持；服务重启时进行中的任务中断（30 分钟后显示为已中断，可重新发起）。定时生成的周报、月报跟随定时任务，只在开启定时任务的实例上执行 |
+
+## 文件存储 {#文件存储}
+
+上传的头像、商品图片（公开图片）和单据附件默认保存在本地磁盘：`UPLOAD_PATH`（`lemon.upload.path`）和 `LEMON_UPLOAD_ATTACHMENTPATH`（`lemon.upload.attachment-path`）。也可以由平台超级管理员在「系统管理 → [存储配置](/manual/system/storage)」中改用 S3 兼容的对象存储（阿里云 OSS、腾讯云 COS、华为云 OBS、七牛 Kodo、MinIO、AWS S3 等），配置保存在数据库中，不需要修改配置文件或重启。实现见 [文件与附件 · 存储方式](../architecture/file#存储方式)。
+
+| 项目 | 说明 |
+| --- | --- |
+| `lemon.upload.*` | 只在使用本地磁盘时用于保存新文件。改用对象存储后，切换前的旧文件仍从本地目录读取，在迁移完成之前这两个目录仍要保留、持久化并备份 |
+| 桶与权限 | 先在服务商控制台创建桶和访问密钥（只授予该桶的读写权限即可）。附件保存在 `[前缀/]private/`，始终经后端按单据权限下载，保持私有；公开图片保存在 `[前缀/]public/`：填写了公开访问域名（CDN）时把 `前缀/public/` 设为公共读或配置 CDN 回源，不填写时图片经后端 `/api/storage/**` 转发，桶可以完全私有 |
+| 服务器出口 | 后端要能访问对象存储的服务地址（如 `oss-cn-hangzhou.aliyuncs.com`）；后端与对象存储在同一地域时可以使用服务商的内网地址，节省流量费用。浏览器只在填写了公开访问域名时直接访问对象存储 |
+| 加密密钥 | 对象存储的 SecretKey 在数据库中加密保存，密钥为 `LEMON_SECRET_KEY`，没有设置时使用 `JWT_SECRET`。更换其中正在使用的那个后，已保存的 SecretKey 无法解密，上传、下载文件时会提示，需要在存储配置中重新填写 SecretKey；需要单独轮换登录密钥时，先设置固定的 `LEMON_SECRET_KEY`。AI 设置的 API Key 使用单独的 `LEMON_AI_SECRET_KEY`（为空时同样使用 `JWT_SECRET`），设置或更换 `LEMON_SECRET_KEY` 不影响 AI Key |
+| 多实例 | 使用对象存储时各实例不需要共享磁盘（切换前留在本地磁盘的旧文件除外） |
+| 备份 | 对象存储中的文件按服务商的方式备份（版本控制、跨区域复制等）；数据库中的附件记录与对象需在同一时间点备份 |
+| 微信小程序 | 填写了公开访问域名时，把该域名加入小程序的 downloadFile 合法域名，见下文「微信小程序」 |
+
+### 迁移已有的本地文件
+
+切换到对象存储后，本地磁盘中的旧文件可以不迁移（仍从本地读取），也可以迁移到对象存储，之后服务器不再需要保留上传目录：
+
+- **页面迁移**（推荐）：在存储配置页面点「迁移本地文件」，每批 50 个文件、显示进度、可以中途停止，自动改写附件记录和所有引用图片的地址（头像、商品图片、物料主图），处理所有租户；本地文件不删除，确认无误后再手工清理。
+- **手工迁移**（文件很多、希望用命令行工具同步时）：
+
+1. 先在存储配置中新建并「设为当前使用」目标配置，记下配置 ID 和路径前缀（下文以 ID `1`、前缀 `erp` 为例，没有前缀时去掉 `erp/`）；
+2. 用 `ossutil`、`coscmd`、`mc mirror`、`aws s3 sync` 等工具把附件目录同步到 `erp/private/{租户ID}/`，上传目录同步到 `erp/public/{租户ID}/`（目录内的相对路径保持不变）。未开启 SaaS 时租户 ID 为 1；开启 SaaS 时各租户的文件混在同一目录中，需要按数据库中各记录的租户分别放置，此时建议使用页面迁移；
+3. 用 SQL 改写记录：
+
+```sql
+-- 附件：记录所在存储和对象键
+UPDATE sys_attachment
+SET storage_id = 1, storage_path = CONCAT('erp/private/', tenant_id, '/', storage_path)
+WHERE storage_id IS NULL;
+
+-- 头像、商品图片、物料主图：把 /api/files/ 换成转发地址 /api/storage/{配置ID}/前缀/public/{租户ID}/
+-- （填写了公开访问域名时换成「公开访问域名/erp/public/{租户ID}/」）
+UPDATE sys_user SET avatar = REPLACE(avatar, '/api/files/', CONCAT('/api/storage/1/erp/public/', tenant_id, '/'))
+WHERE avatar LIKE '/api/files/%';
+UPDATE wms_material_image SET url = REPLACE(url, '/api/files/', CONCAT('/api/storage/1/erp/public/', tenant_id, '/'))
+WHERE url LIKE '/api/files/%';
+UPDATE wms_material SET image_url = REPLACE(image_url, '/api/files/', CONCAT('/api/storage/1/erp/public/', tenant_id, '/'))
+WHERE image_url LIKE '/api/files/%';
+```
+
+4. 在「系统监控 → 缓存监控」中清空「登录会话」以外的相关缓存，然后抽查附件下载和图片显示。
+
+手工迁移同样不删除本地文件，确认无误后再清理。
+
 
 ## 第三方集成
 
@@ -226,6 +273,7 @@ fc-list :lang=zh
 | --- | --- |
 | HTTPS 域名 | 小程序正式版只能访问 HTTPS 域名：已备案的域名（不能是 IP 地址或 `localhost`），证书有效且由受信任的机构签发，支持 TLS 1.2 及以上。小程序编译时的接口地址 `VITE_API_BASE` 为 `https://<域名>/api` |
 | 服务器域名 | 在微信公众平台「开发管理 → 开发设置 → 服务器域名」中把该域名登记为 request、uploadFile、downloadFile 合法域名；使用非 443 端口时要连同端口登记 |
+| 对象存储的公开域名 | 「存储配置」中填写了公开访问域名（CDN）时，头像、商品图片直接从该域名加载，要把该域名也加入 downloadFile 合法域名；没有填写时图片经后端 `/api/storage/**` 转发，与接口同域，不需要另外登记 |
 | Nginx | 与 Web 端共用同一个 `/api` 转发即可，不需要额外配置；跟进照片上传受 `client_max_body_size` 和附件大小上限限制，见 [Nginx 配置](./nginx) |
 | 后端配置 | `LEMON_MINIAPP_APP_ID`、`LEMON_MINIAPP_APP_SECRET`；审批提醒另需 `LEMON_MINIAPP_SUBSCRIBE_TEMPLATE_ID`，见 [配置说明](../start/config) |
 | 服务器出口 | 后端要能访问 `api.weixin.qq.com` 的 443 端口（code2Session、access_token、订阅消息）；如果在公众平台「开发设置」中开启了 IP 白名单，要登记后端的出口 IP |

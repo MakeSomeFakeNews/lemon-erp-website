@@ -33,7 +33,7 @@
 | 缓存 | `framework/cache/CacheService` | 键带前缀，登记到缓存监控 | [缓存](./cache) |
 | 定时任务 | `framework/job/JobHandler` + `SysJobService` | 实现 `JobHandler` 注册为 Bean | [定时任务](./job) |
 | 日志与审计 | `@OperLog`、登录日志、`ChangeLogger` | 增删改接口加 `@OperLog` | [日志与审计](./log) |
-| 文件与附件 | `FileStorageService`、`RecordTypeProvider` | 登记业务记录类型，前端放 `AttachmentPanel` | [文件与附件](./file) |
+| 文件与附件 | `FileStorageService`（本地磁盘或 S3 兼容对象存储，`FileStore`）、`RecordTypeProvider`、`ImageReferences` | 登记业务记录类型，前端放 `AttachmentPanel`；保存图片 URL 的表实现 `ImageReferences` | [文件与附件](./file) |
 | 通知公告 | `SysNoticeService`（接收人快照 `sys_notice_recipient`）+ `MessageSender` | 无；公告发布时自动发「公告」类站内消息并推送 | [通知公告](./notice) |
 | 第三方集成 | `modules/system/im`（`ImClient`、`ImHttp`）+ `SysIm*Service` | 无；业务通知用 `MessageSender` 发送即自动推送到钉钉 / 企业微信 / 飞书 | [第三方集成](./im) |
 | 单据打印 | `modules/system/print`（JasperReports）+ `utils/print.js` | 页面调用 `printDocs`，在 `PRINT_TYPES` 中登记 | [单据编号与打印](../guide/doc-no-print) |

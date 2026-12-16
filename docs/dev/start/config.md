@@ -38,6 +38,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 | `REDIS_PASSWORD` | `spring.data.redis.password` | 空 | 必填（没有密码时设为空字符串） |
 | `REDIS_DATABASE` | `spring.data.redis.database` | `0` | 默认 `0` |
 | `JWT_SECRET` | `lemon.jwt.secret` | 内置开发密钥 | 必填，至少 32 字节 |
+| `LEMON_SECRET_KEY` | `lemon.secret-key` | 空 | 可选，加密保存平台配置中的密钥（目前为「存储配置」中对象存储的 SecretKey），为空时使用 `JWT_SECRET`；不影响 AI 设置的 API Key |
 | `LEMON_AI_SECRET_KEY` | `lemon.ai.secret-key` | 空 | 可选，加密保存 AI 设置中 API Key 的密钥，为空时使用 `JWT_SECRET` |
 | `UPLOAD_PATH` | `lemon.upload.path` | `./uploads`（来自 application.yml） | 必填 |
 | `LEMON_TENANT_ENABLED` | `lemon.tenant.enabled` | `false` | 默认 `false` |
@@ -77,7 +78,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `lemon.tenant.enabled` | `false`（环境变量 `LEMON_TENANT_ENABLED`） | 是否开启 SaaS 模式。关闭时只有平台租户，登录不需要填写租户，租户管理菜单隐藏；开启后业务数据按 `tenant_id` 隔离，详见 [SaaS 多租户](../architecture/tenant) |
-| `lemon.tenant.ignore-tables` | `sys_menu`、`sys_dict_type`、`sys_dict_data`、`sys_job`、`sys_job_log`、`sys_tenant`、`sys_tenant_package`、`sys_tenant_package_menu`、`sys_user_role`、`sys_role_menu`、`sys_role_dept`、`sys_config` | 平台共享、没有 `tenant_id` 列的表，在代码中定义。新增平台共享表时在 `TenantProperties` 中登记，一般不在配置文件中修改 |
+| `lemon.tenant.ignore-tables` | `sys_menu`、`sys_dict_type`、`sys_dict_data`、`sys_job`、`sys_job_log`、`sys_tenant`、`sys_tenant_package`、`sys_tenant_package_menu`、`sys_user_role`、`sys_role_menu`、`sys_role_dept`、`sys_config`、`sys_storage_config` | 平台共享、没有 `tenant_id` 列的表，在代码中定义。新增平台共享表时在 `TenantProperties` 中登记，一般不在配置文件中修改 |
 
 ### lemon.jwt：登录令牌
 
@@ -87,6 +88,8 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 | --- | --- | --- |
 | `lemon.jwt.secret` | dev 为内置开发密钥；prod 取 `JWT_SECRET` | JWT 的 HMAC 签名密钥，按 UTF-8 字节计算至少 32 字节（256 位），否则启动失败。修改后所有已签发的 token 失效 |
 | `lemon.jwt.expire-hours` | `12` | 系统参数「登录有效期（小时）」的默认值（1~720）。在「参数设置」中修改过后以页面为准 |
+
+`lemon.secret-key`（环境变量 `LEMON_SECRET_KEY`，默认空）：加密保存平台配置中的密钥（目前为「系统管理 → 存储配置」中对象存储的 SecretKey，`framework/crypto/SecretCipher`，AES-256-GCM），为空时使用 `lemon.jwt.secret`。更换后（或没有设置它而更换了 `JWT_SECRET` 后）已保存的 SecretKey 无法解密，需要在存储配置中重新填写。需要单独轮换登录密钥时，先设置固定的 `LEMON_SECRET_KEY`。AI 设置的 API Key 使用单独的 `lemon.ai.secret-key`，见下文 [lemon.ai](#lemon-ai)。
 
 ### lemon.security：登录与密码策略默认值
 
@@ -113,7 +116,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 
 ### lemon.upload：文件存储
 
-对应 `framework/config/UploadProperties`。
+对应 `framework/config/UploadProperties`。这两个目录是**本地磁盘**存储的位置，只在没有设置当前使用的对象存储（「系统管理 → 存储配置」）时用于保存新文件；改用对象存储后，切换前保存在本地磁盘的文件仍从这里读取，直到迁移完成。对象存储在页面中配置，配置文件中没有对应项，见 [文件与附件 · 存储方式](../architecture/file#存储方式)。
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |

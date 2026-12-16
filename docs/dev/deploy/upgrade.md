@@ -11,7 +11,8 @@ order: 6
 | 数据库 | MySQL `lemon_erp` 库 | 全部业务数据，以及 Flowable 的 `ACT_*` 表（流程定义、运行中的流程、审批历史），两者必须一起备份和恢复 |
 | 上传文件 | `UPLOAD_PATH`（默认 `./uploads`） | 用户头像、商品图片（`material/` 子目录）等 |
 | 业务附件 | `lemon.upload.attachment-path`（默认 `./attachments`） | 合同、简历、原始凭证等，数据库中只保存存储路径 |
-| 配置 | 环境变量文件、`application-prod.yml`（如有外置）、Nginx 配置 | 特别是 `JWT_SECRET` |
+| 对象存储 | 「存储配置」中使用的桶 | 改用对象存储后的新文件（以及迁移过去的旧文件），按服务商的方式备份（版本控制、跨区域复制等） |
+| 配置 | 环境变量文件、`application-prod.yml`（如有外置）、Nginx 配置 | 特别是 `JWT_SECRET`、`LEMON_SECRET_KEY`、`LEMON_AI_SECRET_KEY`（加密数据库中的密钥，丢失后需要重新填写） |
 
 Redis 中只有登录会话和各类缓存，丢失后用户重新登录、缓存自动重新加载，一般不需要备份。
 
@@ -130,6 +131,7 @@ redis-cli -a 密码 del settings:all
 | `20261215_hr_scheduled_change.sql` | 人事异动预约生效（issue #159）：转正、调岗、离职的生效日期在今天之后时记为待生效（`hr_employee_change.status` 增加 `PENDING`，新增索引 `idx_change_status (status, change_date)`），系统字典「审批状态」`sys_approve_status` 增加「待生效」；到期生效的定时任务「人事异动到期生效」（`hr.changeApply`，每小时）由后端启动时自动登记，不需要脚本。已有异动都已生效，不需要换算；「调薪生效」改为补同步所有已到期的调薪只是程序变化。可重复执行，与其他脚本没有依赖。**执行后清空「字典数据」缓存**（`dict:*`），见用户手册 [员工档案 · 预约生效](/manual/hr/employee#预约生效) |
 | `20261215_price_discount_permission.sql` | 价格折扣、重量、产品类型、客户执行价有效期与业务权限（issue #160）：订单 / 出入库单明细的行折扣（`discount_rate`、`discount_amount`，出入库明细另有 `orig_price`）和表头行折扣合计 `line_discount`，出入库草稿明细的折扣；物料单位重量 `wms_material.weight`、产品类型 `product_type`（业务字典 `wms_product_type`，平台和已有租户各一份），订单 / 出入库明细重量和表头合计重量（**已有单据为 0，不回填**）；客户执行价开始 / 结束日期（已有的为空，即长期有效），去掉 客户 × 物料 唯一约束改为普通索引；系统字典「执行价有效状态」`scm_price_validity`，价格控制方式增加「需审批」；按钮权限：修改销售单价、修改销售折扣、允许低于最低售价、允许低于成本价、采购 / 销售订单反审核、四种进销存草稿删除，按已有权限（按权限标识关联）授权给角色和套餐以保持原有行为（有销售订单新增或销售出库新增的获得改价、改折扣，有订单审核的获得反审核，有出入库新增的获得草稿删除），角色编码 gm、admin 且有销售订单审核的加两个豁免权限。业务参数「低于成本价销售」不需要脚本（默认不控制）。可重复执行，与其他脚本没有依赖。**执行后清空「用户权限」「字典数据」缓存**（`login:perms:*`、`dict:*`），见 [开单取价 · 销售价格管控](../guide/pricing#销售价格管控)、用户手册 [折扣与销售价格管控](/manual/scm/price-control) |
 | `20261215_table_settings.sql` | 列表自定义（issue #160）：个人的列表设置（隐藏列、列宽、列顺序、自定义视图）保存到服务端 `sys_user_setting`（设置项标识 `table:页面标识`），设置项标识 `setting_key` 加长到 64 个字符。只修改列定义，可重复执行，与其他脚本没有依赖，不需要清空缓存。原来保存在各浏览器中的隐藏列在用户第一次打开页面时自动迁移，见 [界面设置 · 列表设置](../guide/ui-settings#列表设置)、用户手册 [列表自定义与视图](/manual/guide/table-views) |
+| `20261216_file_storage.sql` | 多种文件存储方式（对象存储）：新表 `sys_storage_config`（存储配置，平台级、所有租户共用，没有 `tenant_id`）；附件所在的存储 `sys_attachment.storage_id`（为空表示本地磁盘，已有附件都是本地磁盘），`storage_path` 的说明改为「本地为相对路径，对象存储为对象键」；菜单「系统管理 → 存储配置」（356，`sys:storage:list`，按钮 3560 ~ 3563：`add` / `edit` / `remove` / `migrate`），平台专属，只有超级管理员（拥有全部菜单）使用，不授给其他角色、不加入租户套餐。没有存储配置时仍使用本地磁盘，**不改变现有行为**。可重复执行，与其他脚本没有依赖。**执行后清空「用户权限」缓存**（`login:perms:*`）。可选的新环境变量 `LEMON_SECRET_KEY`（加密存储配置中的 SecretKey，为空时使用 `JWT_SECRET`），见 [生产环境部署 · 文件存储](./production#文件存储)、用户手册 [存储配置](/manual/system/storage) |
 
 ::: tip 2026-12-15 的升级脚本
 同一天的 5 个脚本互不依赖，按文件名顺序执行即可：`20261215_customer_master.sql` → `20261215_doc_note.sql` → `20261215_hr_scheduled_change.sql` → `20261215_price_discount_permission.sql` → `20261215_table_settings.sql`。执行后在「系统监控 → 缓存监控」中清空「用户权限」「字典数据」缓存（Redis 中的 `login:perms:*`、`dict:*`）。`20261215_customer_master.sql` 会删除 CRM 客户中重复的地区、网站列，执行前请先备份。

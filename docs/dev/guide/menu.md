@@ -134,7 +134,7 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = m.id);
 
 - 新菜单需要在「系统管理 → 租户套餐」中加入对应套餐，租户才能使用；
 - 租户的 admin 角色（租户管理员）的菜单与套餐一致，随套餐修改自动同步；租户的其他角色由租户管理员在套餐范围内授权；
-- 平台专属功能（权限前缀 `sys:menu:`、`sys:dict:`、`sys:config:`、`sys:tenant`、`monitor:server:`、`monitor:cache:`、`monitor:job:`）不能加入套餐。新增平台专属功能时在 `PlatformFeatures` 中登记权限前缀。
+- 平台专属功能（权限前缀 `sys:menu:`、`sys:dict:`、`sys:config:`、`sys:storage:`、`sys:tenant`、`monitor:server:`、`monitor:cache:`、`monitor:job:`）不能加入套餐。新增平台专属功能时在 `PlatformFeatures` 中登记权限前缀。
 
 ### 功能模块与行业模板
 
