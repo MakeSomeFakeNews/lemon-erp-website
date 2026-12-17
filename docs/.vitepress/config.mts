@@ -121,7 +121,7 @@ export default withMermaid(defineConfig({
     returnToTopLabel: '回到顶部',
     notFound: { title: '页面不存在', quote: '你访问的页面不存在或已被移动。', linkText: '返回首页' },
     footer: {
-      message: '真正 100% 开源、无功能限制的 ERP · 基于 Apache-2.0 协议<br />联系我们：电话 17701123202 · 微信 BG7LIF · 邮箱 <a href="mailto:zmissu@163.com">zmissu@163.com</a>',
+      message: '真正 100% 开源、无功能限制的 ERP · 基于 Apache-2.0 协议<br />联系我们：电话 17701123202 · 微信 ZHZYM23 · 邮箱 <a href="mailto:zmissu@163.com">zmissu@163.com</a>',
       copyright: 'Copyright © 2026 柠檬ERP'
     }
   },

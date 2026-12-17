@@ -103,6 +103,10 @@
 | 方式 | 联系信息 |
 | --- | --- |
 | 电话 | 17701123202 |
-| 微信 | BG7LIF |
+| 微信 | ZHZYM23 |
 | 邮箱 | zmissu@163.com |
 | 问题反馈 | [GitHub Issues](https://github.com/MakeSomeFakeNews/lemon-erp/issues) |
+
+## 微信交流群
+
+<WeChatGroup />

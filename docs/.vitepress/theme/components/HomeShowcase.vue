@@ -257,10 +257,11 @@ const STACK = ['Java 17', 'Spring Boot 4.1', 'Spring Security', 'MyBatis-Plus 3.
       <p class="sub">商务合作、定制开发、部署实施或使用中遇到问题，欢迎联系</p>
       <div class="contact">
         <div class="contact-item"><span>电话</span><b>17701123202</b></div>
-        <div class="contact-item"><span>微信</span><b>BG7LIF</b></div>
+        <div class="contact-item"><span>微信</span><b>ZHZYM23</b></div>
         <div class="contact-item"><span>邮箱</span><a href="mailto:zmissu@163.com"><b>zmissu@163.com</b></a></div>
         <div class="contact-item"><span>问题反馈</span><a href="https://github.com/MakeSomeFakeNews/lemon-erp/issues" target="_blank" rel="noreferrer"><b>GitHub Issues</b></a></div>
       </div>
+      <WeChatGroup />
     </section>
   </div>
 </template>

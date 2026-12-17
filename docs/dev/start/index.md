@@ -71,3 +71,7 @@ Spring Boot 4 默认使用 Jackson 3，`ObjectMapper` 等类位于 `tools.jackso
 ## 开源协议
 
 柠檬ERP 基于 Apache-2.0 协议开源，个人与企业均可免费商用，使用时请保留原作者版权声明与许可证文件。源码地址：[github.com/MakeSomeFakeNews/lemon-erp](https://github.com/MakeSomeFakeNews/lemon-erp)。
+
+## 微信交流群
+
+<WeChatGroup />
