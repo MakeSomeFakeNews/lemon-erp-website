@@ -84,7 +84,7 @@ order: 5.5
 | 客户等级 | scm_customer_level | [客户](../scm/customer)、客户关系的客户，促销与价格表可按等级设置 | 潜在客户 |
 | 客户区域 | scm_region | [客户](../scm/customer#区域)的区域（经销商为授权区域）、客户关系中客户和线索的地区；[销售报表](../scm/jxc-sales)按区域汇总 | 无 |
 | 事项类型 | scm_doc_issue_type | [单据备注与待处理事项](../scm/doc-issue)的事项类型；「暂缓发货」按业务参数[暂缓发货控制](./biz-rule#暂缓发货控制)提示或禁止销售出库；另有待维修、待补发、质量问题、下次勿发、其他 | 暂缓发货 |
-| 承运商 | scm_carrier | [发货单](../scm/shipment)、[发货通知](../scm/delivery) | 无 |
+| 承运商 | scm_carrier | [发货单](../scm/shipment)、[发货通知](../scm/delivery) | 自提 / 自送（SELF） |
 | 补料原因 | mes_supplement_reason | [补料申请](../mes/supplement) | 无 |
 | 资产类别 | fin_asset_category | [固定资产](../fin/asset) | 电子设备 |
 | 学历 | hr_education | 员工档案、招聘 | 无 |
