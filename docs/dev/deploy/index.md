@@ -59,5 +59,6 @@
 | [生产环境配置](./production) | prod 配置、环境变量、启动脚本、systemd 服务、JVM 参数 |
 | [Nginx 配置](./nginx) | 静态文件、反向代理、HTTPS、上传大小、真实 IP |
 | [Docker 部署](./docker) | 仓库自带的 Dockerfile、docker-compose 一键部署与镜像构建脚本 |
+| [PostgreSQL 17（开发版）](./postgresql) | 空库初始化、Docker Compose、存量 PostgreSQL 库升级及双库验证 |
 | [升级与数据备份](./upgrade) | 版本升级步骤、数据库与文件备份建议 |
 | [常见问题](./faq) | Flowable 表、`nullCatalogMeansCurrent`、`JWT_SECRET` 长度、`X-Forwarded-For`、ip2region 更新等 |

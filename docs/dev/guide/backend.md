@@ -473,7 +473,7 @@ public R<List<ScmPriceViews.OrderPriceHistory>> history(...) { ... }
 ## 跨模块访问数据
 
 - **只注入本模块的 Mapper**。读写其他模块的表一律调用所属模块 Service 提供的方法，不要注入其他模块的 Mapper，也不要在本模块的 mapper XML 中 `UPDATE` / `DELETE` 其他模块的表。
-- **下游回写上游**：例如物流发运单发货后 scm 发布 `ShipmentShippedEvent`，fin 监听生成运费应付单，再调用 `ScmShipmentService.bindFreightBill(发运单ID, 应付单ID)` 回写发运单（与发货在同一事务）；同样的还有 `QmsClaimService.bindBill`、`ScmRebateService.bindBill`、`MesEquipmentService.bindVoucher` / `unbindVouchers`。被调用的方法写在数据所属的模块中，注释说明由谁、在什么时机调用。
+- **下游回写上游**：例如物流发运单有月结运费时，首次发货后 scm 发布 `ShipmentShippedEvent`，fin 监听生成运费应付单，再调用 `ScmShipmentService.bindFreightBill(发运单ID, 应付单ID)` 回写发运单（与发货在同一事务）；同样的还有 `QmsClaimService.bindBill`、`ScmRebateService.bindBill`、`MesEquipmentService.bindVoucher` / `unbindVouchers`。被调用的方法写在数据所属的模块中，注释说明由谁、在什么时机调用。
 - **上游需要下游的能力**：由 `lemon-framework` 定义接口或事件，下游模块实现（如客户关系、项目校验负责人用 `framework/org/UserLookup`，由系统模块的 `SysUserLookup` 实现，客户关系模块因此不再依赖系统模块；业务字典校验用 `framework/dict/DictLookup`）。
 - **只读的跨模块 JOIN 可以保留**：报表、商务智能、首页统计等只读查询可以在 mapper XML 中直接 JOIN 上游模块的表，不必为此在上游增加接口。
 

@@ -82,7 +82,24 @@ redis-cli -a 密码 del settings:all
 3. 备份数据库和文件目录；
 4. 选择业务低峰期，提前通知用户（升级期间服务短暂不可用，用户需要重新登录的情况见下文）。
 
+### 拣货出库运费升级
+
+::: warning 仅适用于开发版
+[问题 #199](https://github.com/MakeSomeFakeNews/lemon-erp/issues/199) 的修复在 ERP 的 `dev` 分支，**v1.3.1 无需执行这次升级**。新安装直接使用对应数据库的最新初始化脚本。
+:::
+
+已有测试库更新到此版本时，先备份并暂停业务写入。选用与数据库匹配的脚本，执行成功后同步更新后端和前端。
+
+| 数据库 | 增量脚本 |
+| --- | --- |
+| MySQL | [`sql/upgrade/20261223_delivery_freight.sql`](https://github.com/MakeSomeFakeNews/lemon-erp/blob/b94c45793f2d744135655b522c0c57b42a665d8f/sql/upgrade/20261223_delivery_freight.sql) |
+| PostgreSQL | [`sql/upgrade/postgresql/20261223_delivery_freight.sql`](https://github.com/MakeSomeFakeNews/lemon-erp/blob/b94c45793f2d744135655b522c0c57b42a665d8f/sql/upgrade/postgresql/20261223_delivery_freight.sql)，见[执行命令](./postgresql#已有-postgresql-库升级) |
+
+脚本新增销售订单默认运费结算方式，以及发运单的结算方式、付款账户和费用支出单关联。可重复执行，**不会自动冲销历史应付单**。请按原出库单、发运单和付款记录核对受影响的单据，避免重复付款。
+
 ### 数据库变更
+
+以下脚本列表和 MySQL 命令仅适用于 MySQL。PostgreSQL 使用[独立的升级目录](./postgresql#已有-postgresql-库升级)。
 
 `sql/init.sql` 是全量的建表与初始数据脚本，**不能在已有数据的库上执行**（会删除全部表）。已有数据库的升级使用仓库 [`sql/upgrade`](https://github.com/MakeSomeFakeNews/lemon-erp/tree/main/sql/upgrade) 目录中的增量脚本（每个 [Release](https://github.com/MakeSomeFakeNews/lemon-erp/releases) 的附件和 Docker 部署包中也有）：
 

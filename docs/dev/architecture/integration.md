@@ -40,7 +40,7 @@ public void onTradeDocConfirmed(TradeDocConfirmedEvent e) {
 下游处理上游的事件后，常常需要把生成的单据 ID 记回上游的单据（如发运单记录运费应付单）。下游**不能直接改写上游的表**（不注入上游的 Mapper，也不在自己的 mapper XML 中 `UPDATE` 上游的表），而是调用上游 Service 提供的方法，在同一事务中完成：
 
 ```java
-// fin（FinBillService）：发运单发货后生成承运商运费应付单，再回写发运单
+// fin（FinBillService）生成月结承运商应付后回写发运单，省略结算方式判断
 @EventListener
 public void onShipmentShipped(ShipmentShippedEvent e) {
     FinBill bill = ...;
@@ -58,7 +58,7 @@ public void bindFreightBill(Long shipmentId, Long billId) {
 
 | 回写方法 | 所属模块 | 调用时机 |
 | --- | --- | --- |
-| `ScmShipmentService.bindFreightBill` / `bindFreightArBill` | scm | fin 处理 `ShipmentShippedEvent` 生成运费应付单 / 代垫运费应收单后 |
+| `ScmShipmentService.bindFreightBill` / `bindFreightArBill` / `bindFreightIo`（仅开发版） | scm | fin 处理 `ShipmentShippedEvent` 后回写承运商应付、代垫运费应收或现付支出单 ID |
 | `ScmTradeDocService.bindFreightBill` | scm | fin 处理 `PurchaseFreightEvent` 生成采购运费应付单后 |
 | `ScmTradeDocService.bindFreight` | scm | fin 处理 `TradeFreightEvent` 生成承运商应付单、往来单位的运费单据、费用支出单后 |
 | `WmsStockDocService.bindFee` | wms | fin 处理 `TransferFeeEvent` 生成调拨费用的费用支出单 / 承运商应付单后 |
@@ -76,7 +76,7 @@ mapper XML 中跨模块的**只读** JOIN（报表、商务智能、首页统计
 | `OrderStatusChangedEvent` | scm | 订单反审核、关闭等状态变化 | mes 检查或关闭生产计划；scm 释放库存预留 |
 | `CustomerContactChangedEvent` | scm | 往来单位、CRM 客户表单、导入修改客户资料的联系人 / 联系电话（与保存同一事务） | crm 同步首要联系人（见[客户档案只有一份](#客户档案只有一份)） |
 | `OrderDeletedEvent` | scm | 草稿订单删除 | crm 商机解除对订单的引用；scm 报价、询价、请购解除引用 |
-| `ShipmentShippedEvent` | scm | 物流发运单首次发货 | fin 生成承运商运费应付单（本公司承担借 销售运费，客户承担借 代垫运费），客户承担时另生成代垫运费应收单，见[运费](#运费) |
+| `ShipmentShippedEvent` | scm | 物流发运单首次发货且本次需结算运费 | fin 按[运费结算方式](#运费)生成承运商应付或开发版的现付支出单，客户承担时另生成代垫运费应收 |
 | `PurchaseFreightEvent` | scm | 采购入库填写了运费 | fin 生成采购运费应付单（计入存货成本时借 存货，计入当期费用时借 采购运费科目 / 贷 应付账款），见[运费](#运费) |
 | `TradeFreightEvent` | scm | 销售出库、销售退货、采购退货填写了运费 | fin（`FinFreightService`）生成费用支出单（现付）或承运商应付单（月结），以及往来单位的代垫运费应收 / 红字应收 / 红字应付，见[运费](#运费) |
 | `TransferFeeEvent` | wms | 调拨单确认（调出）或冲销时有调拨费用 | fin（`FinTransferFeeService`）生成费用支出单（现付，类别「调拨费用」）或承运商应付单（月结），冲销时为红字单据，见[运费](#运费) |
@@ -318,7 +318,9 @@ issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结�
 
 运费可以在发运单和四种出入库单上登记，承担方用系统字典 `scm_freight_bearer`（`scm/model/FreightBearer`：`COMPANY` 本公司承担、`CUSTOMER` 客户承担（代垫）、`SUPPLIER` 供应商代垫；退货单中往来单位一方的取值按单据种类表示代垫方向，界面按单据种类显示名称，没有新增取值）。所有运费都不是销售收入、只记一次：
 
-**发运单（销售运费）**：`scm_shipment.freight_bearer`（`COMPANY` / `CUSTOMER`，默认 `COMPANY`）。首次发货且运费大于 0、指定了承运商或客户承担时，`ScmShipmentService` 发布 `ShipmentShippedEvent(…, customerId, bearer)`，`FinBillService.onShipmentShipped` 在同一事务中：
+**发运单（v1.3.1）**　开发版请看[拣货出库与发运结算](#拣货出库与发运结算-开发版)。
+
+`scm_shipment.freight_bearer`（`COMPANY` / `CUSTOMER`，默认 `COMPANY`）。首次发货且运费大于 0、指定了承运商或客户承担时，`ScmShipmentService` 发布 `ShipmentShippedEvent(…, customerId, bearer)`，`FinBillService.onShipmentShipped` 在同一事务中：
 
 - 指定了承运商时生成承运商应付单（来源 `SHIPMENT`），费用科目本公司承担取 `AccountRole.SALES_FREIGHT`（默认 6601）、客户承担取 `FREIGHT_ADVANCE`（默认 1221 其他应收款），凭证 借 该科目 / 贷 应付账款，回写 `bindFreightBill`；
 - 客户承担时另生成客户的代垫运费应收单（来源 `SHIPMENT`，不含税），凭证 借 应收账款 / 贷 代垫运费，与应付侧借记的代垫运费相抵，不是销售收入、不影响毛利，回写 `ScmShipmentService.bindFreightArBill`（`scm_shipment.freight_ar_bill_id`）。
@@ -326,6 +328,30 @@ issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结�
 已生成任一单据后不能再修改运费、承担方和承运商（前端 `billed`，后端比较旧值）。
 
 **运费只记一次**（issue #72）：销售出库单已登记运费时，发运单带出出库单的运费、承担方和承运商（`ScmShipment.freightOnDoc`，只读，新建、修改时忽略请求中的运费字段，`checkFreight` 不再校验），发货时不发布运费事件（出库单审核时已生成运费单据），前端表单和详情提示「运费已在销售出库单 … 登记」；出库单没有运费时在发运单上填写，首次发货生成运费单据（与原来一致）。
+
+### 拣货出库与发运结算（开发版）
+
+以下字段和行为适用于 [#199](https://github.com/MakeSomeFakeNews/lemon-erp/issues/199) 对应的 `dev` 分支。升级前先查看[数据库变更](../deploy/upgrade#拣货出库运费升级)。
+
+销售订单的 `freightSettle` 仅记录结算偏好。销售出库优先使用本次提交的方式，未传时读取订单设置。有运费但两处均未指定时，出库按 `CASH` 处理。销售出库草稿保留该选择。出库未登记金额时，已有结算偏好会保留到后续发运。
+
+`POST /scm/delivery/{id}/ship` 沿用可选的 `bizDate` 查询参数，旧调用仍可省略请求体。服务端从发货通知及已确认的拣货记录取订单、仓库与出库明细。请求体只填本批次的运费字段。
+
+| 字段 | 用法 |
+| --- | --- |
+| `freight` | 非负金额，最多两位小数。留空或零时不生成运费单据 |
+| `freightBearer` | `COMPANY` 本公司承担（默认），`CUSTOMER` 本公司替客户垫付 |
+| `freightSettle` | `CASH` 现付或 `MONTHLY` 月结 |
+| `freightAccountId` | 现付时必填，取资金账户对应的入账科目 ID |
+| `carrierSupplierId` | 月结时必填，现付时可选 |
+
+出库已记费时，发运单只读带出，发货时不再结算。若在发运单上补录，首次发货时由 `ShipmentShippedEvent` 传递 `settle` 和 `accountId`。
+
+- 现付由 `FinFreightService.onShipmentCashFreight` 生成待确认支出单，回写 `scm_shipment.freight_io_id`。即使传了承运商，也不生成应付。
+- 月结由 `FinBillService.onShipmentShipped` 生成承运商应付。未指定结算方式的历史发运单仍按是否指定供应商处理。
+- 客户承担时另生成代垫运费应收。上述写入与发货处于同一事务，任一失败即回滚。重复提交和异常后继续运输都不会重复记费。
+
+### 出入库单运费
 
 **采购入库（采购运费）**：`TradeDocRequest.freight / freightBearer / carrierSupplierId`，`ScmTradeDocService.normalizeFreight` 规范承担方（只能是 `SUPPLIER`（默认）或 `COMPANY`，否则 `freightBearerInvalid`），审核时 `checkFreight` 校验 `COMPANY` 必须选承运商（`freightSelectCarrier`，前端下拉只列出物流公司，后端不限制承运商的类型，见下文[承运商](#承运商)）。两种承担方都只生成一张采购运费应付单，不另生成费用支出单，运费只计一次。
 

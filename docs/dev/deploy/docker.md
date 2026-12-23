@@ -4,6 +4,8 @@ order: 4
 
 # Docker 部署
 
+本文使用 MySQL。使用 ERP 的 `dev` 分支新建 PostgreSQL 17 环境时，请先按[PostgreSQL 部署说明](./postgresql#docker-compose)生成脚本，再启动容器。
+
 柠檬ERP 仓库的 `docker/` 目录提供了完整的 Docker 部署文件：后端镜像、前端镜像（Nginx）、一键启动 MySQL + Redis + 后端 + 前端的 `docker-compose.yml`，以及构建、推送镜像的脚本。
 
 ```

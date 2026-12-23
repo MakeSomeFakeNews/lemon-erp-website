@@ -31,6 +31,8 @@ java -version   # 输出 17.x
 
 ## MySQL 8
 
+v1.3.1 使用 MySQL。ERP 的 `dev` 分支也可以使用 [PostgreSQL 17 空库](../deploy/postgresql)，建库和连接步骤见部署文档。
+
 建议使用 MySQL 8.0 及以上版本，字符集 `utf8mb4`。`init.sql` 中每张表都显式声明了 `DEFAULT CHARSET = utf8mb4`，建库时也指定 `utf8mb4` 即可：
 
 ```sql
