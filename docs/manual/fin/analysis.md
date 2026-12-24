@@ -12,6 +12,8 @@ order: 23
 
 ## 销售毛利
 
+开发版的[非库存型服务](../scm/sales-out#非库存型服务销售)保留销售数量和收入，库存成本按 0 计算，不计入缺少成本单价的行数。项目实际利润请结合[项目核算](../pm/accounting)中的人工和费用查看。
+
 ![销售毛利](/images/manual/fin/analysis-margin.jpg)
 
 ### 查询条件

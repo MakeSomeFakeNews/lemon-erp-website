@@ -75,7 +75,7 @@ psql -X -h localhost -U lemon -d lemon_erp -v ON_ERROR_STOP=1 -1 \
 
 ```bash
 ./gradlew :lemon-admin:bootJar
-python3 scripts/check_database.py --delivery
+python3 scripts/check_database.py --delivery --sales
 ```
 
-脚本会启动打包后的应用，检查登录、租户菜单和业务分页。`--delivery` 会实际创建物料、库存、客户、承运商和订单，分两批拣货出库，核对现付支出和月结应付。去掉该参数可跳过业务单据测试，但仍会写入登录记录及工作流表。
+脚本会启动打包后的应用，检查登录、租户菜单和业务分页。`--delivery` 会实际创建物料、库存、客户、承运商和订单，分两批拣货出库，核对现付支出和月结应付。`--sales` 还会实测非库存型销售、从订单立项和服务工单收费，并比对制证预览与实际凭证。去掉两个参数可跳过业务单据测试，但仍会写入登录记录及工作流表。

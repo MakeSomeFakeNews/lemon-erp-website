@@ -97,6 +97,21 @@ redis-cli -a 密码 del settings:all
 
 脚本新增销售订单默认运费结算方式，以及发运单的结算方式、付款账户和费用支出单关联。可重复执行，**不会自动冲销历史应付单**。请按原出库单、发运单和付款记录核对受影响的单据，避免重复付款。
 
+### 项目税率和库存属性升级
+
+::: info 仅限开发版
+适用于 ERP 的 `dev` 分支。v1.3.1 用户继续使用正式版时无需执行。新建空库使用对应数据库的最新初始化脚本即可。
+:::
+
+旧版数据库升级时，先备份并暂停写入。按当前数据库类型选择下表中的一列，执行尚未应用的脚本后，更新后端、Web 和小程序。若还没有应用[拣货出库运费升级](#拣货出库运费升级)，请先完成该步骤。
+
+| 变更 | MySQL | PostgreSQL |
+| --- | --- | --- |
+| [项目税率](../../manual/pm/project#项目税率从哪里来) | [20261224_project_tax.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261224_project_tax.sql) | [20261224_project_tax.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261224_project_tax.sql) |
+| [库存属性](../../manual/wms/material#库存属性) | [20261224_material_stock.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261224_material_stock.sql) | [20261224_material_stock.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261224_material_stock.sql) |
+
+两组脚本均可重复执行。项目税率脚本只移除固定的 6% 数据库默认值。库存属性脚本将现有物料保留为库存型，产品类型为「服务」的也不会自动转换。升级后建议在测试环境核对原项目税率、物料库存属性、混合销售出库和制证预览。制证预览与群晖健康检查不涉及表结构变更。
+
 ### 数据库变更
 
 以下脚本列表和 MySQL 命令仅适用于 MySQL。PostgreSQL 使用[独立的升级目录](./postgresql#已有-postgresql-库升级)。
