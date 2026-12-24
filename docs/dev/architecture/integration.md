@@ -319,6 +319,7 @@ issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结�
 以下变更适用于 ERP 的 `dev` 分支。已有环境请先阅读[数据库升级说明](../deploy/upgrade#项目税率和库存属性升级)。
 
 - [项目税率](../../manual/pm/project#项目税率从哪里来)由 `PmProjectService` 按手工值、关联订单的发票类型税率、租户默认税率的顺序确定。显式的 0% 有效。编辑时未传金额或税率会保留项目原值。
+- [服务收费](../../manual/crm/ticket#服务收费)调用 `POST /crm/ticket/{id}/charge`。开发版中，省略 `taxRate` 或传 `null` 时读取当前账套的 `scm.defaultTaxRate`。显式传入的值优先，包括 0。税率以百分数表示，1 表示 1%。
 - [非库存型销售](../../manual/scm/sales-out#非库存型服务销售)沿用 `isVirtual` 标识，`1` 表示非库存型，`0` 表示库存型。`productType` 仅做业务分类。销售金额和应收包含全部明细，只有库存型明细参与预留与仓库单据。纯服务销售的 `wmsDocId` 为空。
 - [应收应付制证](../../manual/fin/ar-ap#生成凭证)可先请求 `GET /fin/bill/{kind}/voucher/preview/{ids}`，其中 `kind` 为 `ar` 或 `ap`，多个单据 ID 用英文逗号隔开。预览与制证共用权限、科目选择和分录合并规则。每张单据返回 `billId`、`billNo` 和 `entries`。确认时服务端重新计算并写入凭证。
 
@@ -356,7 +357,7 @@ issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结�
 出库已记费时，发运单只读带出，发货时不再结算。若在发运单上补录，首次发货时由 `ShipmentShippedEvent` 传递 `settle` 和 `accountId`。
 
 - 现付由 `FinFreightService.onShipmentCashFreight` 生成待确认支出单，回写 `scm_shipment.freight_io_id`。即使传了承运商，也不生成应付。
-- 月结由 `FinBillService.onShipmentShipped` 生成承运商应付。未指定结算方式的历史发运单仍按是否指定供应商处理。
+- 月结由 `FinBillService.onShipmentShipped` 生成承运商应付。发运单没有指定或继承结算方式时，运费大于 0 且已选择运费结算供应商会自动带出并保存月结。历史发运单已有承运商应付单而结算方式为空时按月结回显。
 - 客户承担时另生成代垫运费应收。上述写入与发货处于同一事务，任一失败即回滚。重复提交和异常后继续运输都不会重复记费。
 
 ### 出入库单运费
