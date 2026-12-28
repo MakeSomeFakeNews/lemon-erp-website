@@ -78,7 +78,7 @@ io.jsonwebtoken.security.WeakKeyException: The specified key byte array is ... b
 
 ### 直接改了数据库中的角色、菜单，为什么没有生效？
 
-登录用户的权限缓存在 `login:perms:{userId}` 中（30 分钟）。通过页面修改会自动清理；直接改库后需要删除 `login:perms:*`，或在「缓存监控」中清空「用户权限」。字典改库后删除 `dict:*`（系统字典为 `dict:{type}`，业务字典为 `dict:{租户ID}:{type}`）。与其他项目共用 Redis 时只按前缀删除，不要 `FLUSHDB`。
+登录用户的权限缓存在 `login:perms:{租户ID}:{userId}` 中（30 分钟）。通过页面修改会自动清理；直接改库后需要删除 `login:perms:*`，或在「缓存监控」中清空「用户权限」。字典改库后删除 `dict:*`（系统字典为 `dict:{type}`，业务字典为 `dict:{租户ID}:{type}`）。与其他项目共用 Redis 时只按前缀删除，不要 `FLUSHDB`。
 
 ## 代理与 IP
 
@@ -136,6 +136,18 @@ Nginx 默认请求体上限为 1MB，设置 `client_max_body_size 105m;`（不�
 ### 开启 SaaS 后报「当前操作缺少租户上下文」
 
 在没有租户上下文的线程中访问了租户表，常见于自建线程、`@Scheduled` 方法。异步处理用 `@Async`（租户自动传递），定时任务实现 `JobHandler`（调度器按租户执行），需要切换时用 `TenantContext.runAs`。见 [SaaS 多租户](../architecture/tenant)。
+
+### 报「租户 N 不存在」或「缺少独立数据库的连接信息」
+
+代码在不存在的租户上下文中访问了数据库，或租户登记为[独立数据库](../architecture/tenant#租户独立数据库)但平台库的 `sys_tenant_database` 中没有它的记录。系统不会把它当作共享租户处理，避免读写到错误的数据库。不要直接改库删除 `sys_tenant_database` 的记录。
+
+### 报「租户 N 的数据库密码无法解密」
+
+更换了 `LEMON_SECRET_KEY`（未设置时为 `JWT_SECRET`）。恢复原来的密钥，或在「租户管理 → 数据库」中重新填写密码。
+
+### 某个租户提示系统错误，其他租户正常
+
+该租户使用独立数据库时，检查它的数据库是否可以连接、升级脚本是否也在它的库中执行过（启动日志中搜索 `database of tenant`）。
 
 ### 开启 SaaS 后新租户看不到某些菜单
 

@@ -9,6 +9,7 @@ order: 6
 | 数据 | 位置 | 说明 |
 | --- | --- | --- |
 | 数据库 | MySQL `lemon_erp` 库 | 全部业务数据，以及 Flowable 的 `ACT_*` 表（流程定义、运行中的流程、审批历史），两者必须一起备份和恢复 |
+| 租户的独立数据库 | 见[使用独立数据库的租户](#使用独立数据库的租户) | 开启 SaaS 且有租户使用独立数据库时，每个库都要备份 |
 | 上传文件 | `UPLOAD_PATH`（默认 `./uploads`） | 用户头像、商品图片（`material/` 子目录）等 |
 | 业务附件 | `lemon.upload.attachment-path`（默认 `./attachments`） | 合同、简历、原始凭证等，数据库中只保存存储路径 |
 | 对象存储 | 「存储配置」中使用的桶 | 改用对象存储后的新文件（以及迁移过去的旧文件），按服务商的方式备份（版本控制、跨区域复制等） |
@@ -164,6 +165,7 @@ redis-cli -a 密码 del settings:all
 | `20261215_price_discount_permission.sql` | 价格折扣、重量、产品类型、客户执行价有效期与业务权限（issue #160）：订单 / 出入库单明细的行折扣（`discount_rate`、`discount_amount`，出入库明细另有 `orig_price`）和表头行折扣合计 `line_discount`，出入库草稿明细的折扣；物料单位重量 `wms_material.weight`、产品类型 `product_type`（业务字典 `wms_product_type`，平台和已有租户各一份），订单 / 出入库明细重量和表头合计重量（**已有单据为 0，不回填**）；客户执行价开始 / 结束日期（已有的为空，即长期有效），去掉 客户 × 物料 唯一约束改为普通索引；系统字典「执行价有效状态」`scm_price_validity`，价格控制方式增加「需审批」；按钮权限：修改销售单价、修改销售折扣、允许低于最低售价、允许低于成本价、采购 / 销售订单反审核、四种进销存草稿删除，按已有权限（按权限标识关联）授权给角色和套餐以保持原有行为（有销售订单新增或销售出库新增的获得改价、改折扣，有订单审核的获得反审核，有出入库新增的获得草稿删除），角色编码 gm、admin 且有销售订单审核的加两个豁免权限。业务参数「低于成本价销售」不需要脚本（默认不控制）。可重复执行，与其他脚本没有依赖。**执行后清空「用户权限」「字典数据」缓存**（`login:perms:*`、`dict:*`），见 [开单取价 · 销售价格管控](../guide/pricing#销售价格管控)、用户手册 [折扣与销售价格管控](/manual/scm/price-control) |
 | `20261215_table_settings.sql` | 列表自定义（issue #160）：个人的列表设置（隐藏列、列宽、列顺序、自定义视图）保存到服务端 `sys_user_setting`（设置项标识 `table:页面标识`），设置项标识 `setting_key` 加长到 64 个字符。只修改列定义，可重复执行，与其他脚本没有依赖，不需要清空缓存。原来保存在各浏览器中的隐藏列在用户第一次打开页面时自动迁移，见 [界面设置 · 列表设置](../guide/ui-settings#列表设置)、用户手册 [列表自定义与视图](/manual/guide/table-views) |
 | `20261216_file_storage.sql` | 多种文件存储方式（对象存储）：新表 `sys_storage_config`（存储配置，平台级、所有租户共用，没有 `tenant_id`）；附件所在的存储 `sys_attachment.storage_id`（为空表示本地磁盘，已有附件都是本地磁盘），`storage_path` 的说明改为「本地为相对路径，对象存储为对象键」；菜单「系统管理 → 存储配置」（356，`sys:storage:list`，按钮 3560 ~ 3563：`add` / `edit` / `remove` / `migrate`），平台专属，只有超级管理员（拥有全部菜单）使用，不授给其他角色、不加入租户套餐。没有存储配置时仍使用本地磁盘，**不改变现有行为**。可重复执行，与其他脚本没有依赖。**执行后清空「用户权限」缓存**（`login:perms:*`）。可选的新环境变量 `LEMON_SECRET_KEY`（加密存储配置中的 SecretKey，为空时使用 `JWT_SECRET`），见 [生产环境部署 · 文件存储](./production#文件存储)、用户手册 [存储配置](/manual/system/storage) |
+| `20261227_tenant_database.sql` | 租户独立数据库：`sys_tenant` 增加数据隔离方式 `isolation`（已有租户都是共享数据库），新建连接信息表 `sys_tenant_database`，见 [租户独立数据库](../architecture/tenant#租户独立数据库) |
 
 ::: tip 2026-12-15 的升级脚本
 同一天的 5 个脚本互不依赖，按文件名顺序执行即可：`20261215_customer_master.sql` → `20261215_doc_note.sql` → `20261215_hr_scheduled_change.sql` → `20261215_price_discount_permission.sql` → `20261215_table_settings.sql`。执行后在「系统监控 → 缓存监控」中清空「用户权限」「字典数据」缓存（Redis 中的 `login:perms:*`、`dict:*`）。`20261215_customer_master.sql` 会删除 CRM 客户中重复的地区、网站列，执行前请先备份。
@@ -212,10 +214,40 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_dict_data WHERE dict_type = 'oa_car_status' 
 
 Flowable 的 `ACT_*` 表不需要手工处理：新版本的引擎在启动时按 `database-schema-update: true` 自动升级表结构。
 
+### 使用独立数据库的租户
+
+有租户使用[独立数据库](../../manual/system/tenant#独立数据库)时，升级脚本要在平台库和**每个租户库**中各执行一次。先在平台库中列出租户库（`host` 为空表示与平台库在同一台服务器）：
+
+```sql
+SELECT t.id, t.name, d.host, d.port, d.db_name, d.username
+FROM sys_tenant_database d JOIN sys_tenant t ON t.id = d.id;
+```
+
+- **升级**：停止后端 → 备份全部数据库 → 在平台库执行升级脚本 → 在每个租户库执行同样的脚本 → 启动新版本。漏执行的租户库，该租户使用新功能时会报缺少表或列，启动日志中也会有 `Failed to synchronize the database of tenant` 的错误，补执行后重启即可；
+- 脚本都可以重复执行，不确定是否执行过时直接再执行一次；
+- `ACT_*` 表和菜单、系统字典等平台数据，在后端启动时自动升级和同步，不需要手工处理；
+- **备份**：平台库保存了租户的连接信息、套餐和微信绑定，租户库保存业务数据，**要在同一时间点备份**。单独恢复某个租户时，停用该租户、恢复它的数据库再启用，不影响其他租户。
+
+同一台 MySQL 服务器上可以这样批量处理：
+
+```bash
+DBS="lemon_erp $(mysql -h127.0.0.1 -ulemon -p"$DB_PASSWORD" -N -e \
+  "SELECT db_name FROM sys_tenant_database WHERE host = ''" lemon_erp)"
+
+for db in $DBS; do
+  mysqldump -h127.0.0.1 -ulemon -p"$DB_PASSWORD" --single-transaction --routines --triggers \
+    --default-character-set=utf8mb4 "$db" | gzip > "/backup/lemon-erp/${db}_$(date +%F).sql.gz"
+done
+
+for db in $DBS; do
+  mysql -h127.0.0.1 -ulemon -p"$DB_PASSWORD" "$db" < sql/upgrade/新增的升级脚本.sql
+done
+```
+
 ### 升级步骤
 
 1. 停止后端：`systemctl stop lemon-erp`；
-2. 按顺序执行 `sql/upgrade` 中部署之后新增的升级脚本；
+2. 按顺序执行 `sql/upgrade` 中部署之后新增的升级脚本，有[租户独立数据库](#使用独立数据库的租户)时每个库都要执行；
 3. 替换 `lemon-erp.jar`，按需更新环境变量；
 4. 启动后端，查看日志确认启动成功（`journalctl -u lemon-erp -f`）；
 5. 替换 Nginx 静态目录中的前端文件（先上传到新目录，再切换目录或替换，避免替换过程中出现部分新文件、部分旧文件）；

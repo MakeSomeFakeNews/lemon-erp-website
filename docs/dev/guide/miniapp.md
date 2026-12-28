@@ -214,7 +214,7 @@ lemon:
 | `SysMiniappAuthService` | system/service | 按 openid 查找绑定、选择租户、账号密码登录并绑定、解除绑定 |
 | `WeChatMiniClient` | system/miniapp | 微信服务端接口：code2Session、access_token、发送订阅消息 |
 | `MiniappProperties` | system/miniapp | 配置 `lemon.miniapp.*` |
-| `SysMiniappUser` / `SysMiniappUserMapper` | system | 绑定关系表 `sys_miniapp_user` |
+| `SysMiniappUser` / `SysMiniappBindings` | system | 绑定关系表 `sys_miniapp_user` 及其读写 |
 | `SysMiniappPushService` | system/service | 站内消息推送为订阅消息 |
 
 | 接口 | 登录 | 说明 |
@@ -246,7 +246,7 @@ public record MiniappLoginResult(String token, boolean passwordExpired, String k
 
 `sys_miniapp_user`（租户 + 用户 + openid）记录微信与系统用户的绑定，唯一约束为 `(openid, tenant_id)` 和 `(user_id, tenant_id)`：**每个租户中一个微信只绑定一个用户，一个用户只绑定一个微信**；SaaS 模式下同一个微信可以分别绑定不同租户的账号。
 
-登录时还没有租户上下文，`SysMiniappUserMapper.selectByOpenid` 用 `@InterceptorIgnore(tenantLine = "true")` 跨租户按 openid 查询（SQL 写在 mapper XML 中）；其余读写（绑定、解绑、推送时按用户查询）都在当前租户下，由租户插件自动加条件。
+登录时只有 openid、还没有租户上下文，所以所有租户（包括使用[独立数据库](../architecture/tenant#租户独立数据库)的）的绑定都存在平台库。该表登记在 `TenantProperties.ignoreTables` 中，不由租户插件处理，统一通过 `SysMiniappBindings` 读写：按 openid 查找时跨全部租户，绑定、解绑、推送时按用户查询都由它指定当前租户。不要直接注入 `SysMiniappUserMapper`。
 
 ### 登录流程
 

@@ -169,7 +169,8 @@ CREATE TABLE oa_car_request (
 建表约定：
 
 - 主键 `id BIGINT AUTO_INCREMENT`，带 `create_time`、`update_time`（由 MyBatis-Plus 自动填充）；
-- 业务表都加 `tenant_id BIGINT NOT NULL DEFAULT 1`，唯一约束末尾加 `tenant_id`，并在本模块的 `TenantDataCleaner.tables()` 中声明账套初始化时的处理方式（业务数据 / 基础资料 / 保留 / 自定义，见 [SaaS 多租户 · 账套初始化](../architecture/tenant#账套初始化)），`DataResetTests` 会检查；
+- 业务表都加 `tenant_id BIGINT NOT NULL DEFAULT 1`，唯一约束末尾加 `tenant_id`，并在本模块的 `TenantDataCleaner.tables()` 中声明账套初始化时的处理方式（业务数据 / 基础资料 / 保留 / 自定义，见 [SaaS 多租户 · 账套初始化](../architecture/tenant#账套初始化)），`DataResetTests` 会检查，租户[迁移到独立数据库](../architecture/tenant#迁移已有租户)时也按这份声明复制；
+- 不加 `tenant_id`、只以主表 ID 关联的明细或关系表，要在 `TenantDataTransfer` 中登记，否则迁移时会遗漏。一般建议直接加 `tenant_id`；
 - 需要数据权限的表加 `dept_id`、`create_by`（或负责人列）并建索引；
 - 状态等枚举列为 `VARCHAR`，存枚举名称，注释中写明字典类型和取值；业务字典的列至少 `VARCHAR(16)`（业务字典的键值最长 16 位）；
 - 每列写 `COMMENT`，SQL 保持 MySQL 8 可执行。

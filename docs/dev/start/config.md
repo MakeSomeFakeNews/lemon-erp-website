@@ -42,6 +42,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 | `LEMON_AI_SECRET_KEY` | `lemon.ai.secret-key` | 空 | 可选，加密保存 AI 设置中 API Key 的密钥，为空时使用 `JWT_SECRET` |
 | `UPLOAD_PATH` | `lemon.upload.path` | `./uploads`（来自 application.yml） | 必填 |
 | `LEMON_TENANT_ENABLED` | `lemon.tenant.enabled` | `false` | 默认 `false` |
+| `LEMON_TENANT_DB_POOL_SIZE` | `lemon.tenant.database.max-pool-size` | `10` | 可选，每个[租户独立数据库](../architecture/tenant#租户独立数据库)的最大连接数 |
 | `LEMON_DEMO_ENABLED` | `lemon.demo.enabled` | `false` | 默认 `false`，搭建对外演示环境时设为 `true` |
 | `LEMON_MINIAPP_APP_ID` | `lemon.miniapp.app-id` | 空 | 默认空，使用微信小程序时设置 |
 | `LEMON_MINIAPP_APP_SECRET` | `lemon.miniapp.app-secret` | 空 | 默认空，使用微信小程序时设置 |
@@ -78,7 +79,14 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `lemon.tenant.enabled` | `false`（环境变量 `LEMON_TENANT_ENABLED`） | 是否开启 SaaS 模式。关闭时只有平台租户，登录不需要填写租户，租户管理菜单隐藏；开启后业务数据按 `tenant_id` 隔离，详见 [SaaS 多租户](../architecture/tenant) |
-| `lemon.tenant.ignore-tables` | `sys_menu`、`sys_dict_type`、`sys_dict_data`、`sys_job`、`sys_job_log`、`sys_tenant`、`sys_tenant_package`、`sys_tenant_package_menu`、`sys_user_role`、`sys_role_menu`、`sys_role_dept`、`sys_config`、`sys_storage_config` | 平台共享、没有 `tenant_id` 列的表，在代码中定义。新增平台共享表时在 `TenantProperties` 中登记，一般不在配置文件中修改 |
+| `lemon.tenant.ignore-tables` | `sys_menu`、`sys_dict_type`、`sys_dict_data`、`sys_job`、`sys_job_log`、`sys_tenant`、`sys_tenant_database`、`sys_tenant_package`、`sys_tenant_package_menu`、`sys_user_role`、`sys_role_menu`、`sys_role_dept`、`sys_config`、`sys_storage_config`、`sys_miniapp_user` | 不由租户拦截器处理的表：平台共享、没有 `tenant_id` 列的表，以及由程序指定租户的 `sys_dict_data`、`sys_miniapp_user`，在代码中定义。新增平台共享表时在 `TenantProperties` 中登记，一般不在配置文件中修改 |
+| `lemon.tenant.database.max-pool-size` | `10`（环境变量 `LEMON_TENANT_DB_POOL_SIZE`） | 每个租户独立数据库的最大连接数，空闲时全部释放。平台库的连接池仍由 `spring.datasource.hikari.*` 配置 |
+| `lemon.tenant.database.idle-timeout` | `5m` | 空闲连接的保留时间 |
+| `lemon.tenant.database.connection-timeout` | `5s` | 取连接的等待时间，租户库不可用时请求在这段时间后失败 |
+| `lemon.tenant.database.refresh-interval` | `1m` | 后台重新读取连接信息的间隔。修改连接、迁移租户后，要等两倍时间才能启用租户，确保所有实例都已换用新的连接 |
+| `lemon.tenant.database.sync-interval` | `10m` | 平台的菜单、字典、套餐与租户库的定时对账间隔 |
+| `lemon.tenant.database.quiesce-time` | `10s` | 迁移租户时，停用后等待正在处理的请求结束的时间 |
+| `lemon.tenant.database.schema-location` | 空 | 租户库的建表脚本，为空时用 jar 中的 `db/init.sql`（PostgreSQL 为 `db/init-postgresql.sql`），也可以写 `file:/路径` |
 
 ### lemon.jwt：登录令牌
 

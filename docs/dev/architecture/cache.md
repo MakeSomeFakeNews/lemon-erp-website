@@ -37,7 +37,7 @@ public interface CacheService {
 | 前缀 | 名称 | 内容 | 过期 | 定义位置 |
 | --- | --- | --- | --- | --- |
 | `login:token:` | 登录会话 | `OnlineSession`，key 为会话 ID | 登录有效期 | `TokenService.TOKEN_KEY` |
-| `login:perms:` | 用户权限 | `LoginUser`，key 为用户 ID | 30 分钟 | `TokenService.PERMS_KEY` |
+| `login:perms:` | 用户权限 | `LoginUser`，key 为 `login:perms:{租户ID}:{用户ID}` | 30 分钟 | `TokenService.PERMS_KEY` |
 | `dict:` | 字典数据 | 按字典类型缓存的字典数据：系统字典 `dict:{type}`，业务字典按租户 `dict:{租户ID}:{type}` | 24 小时 | `SysDictService.CACHE_KEY` |
 | `login:fail:` | 登录失败 | 按用户名记录的连续失败次数（非平台租户带租户 ID） | 锁定时长 | `PasswordPolicy.FAIL_KEY` |
 | `login:captcha:` | 登录验证码 | 验证码答案 | 2 分钟，校验一次作废 | `CaptchaService.CACHE_KEY` |
@@ -48,6 +48,7 @@ public interface CacheService {
 | `im:token:` | 第三方集成令牌 | 钉钉、企业微信、飞书应用的 access_token，key 为 `im:token:{租户ID}:{平台}` | 平台返回的有效期减 5 分钟，保存集成配置时清理 | `ImHttp.TOKEN_KEY` |
 | `im:state:` | 第三方授权 | 授权登录 / 绑定的 `State`（租户、平台、用途、用户、登录后进入的页面），key 为 `im:state:{随机数}` | 10 分钟，回调时删除（一次有效） | `SysImAuthService.STATE_KEY` |
 | `tenant:reset:` | 账套初始化 | 正在执行[账套初始化](./tenant#账套初始化)的租户，key 为 `tenant:reset:{租户ID}`，存在期间拒绝本租户登录 | 1 小时，结束时删除 | `TenantResetGuard.KEY` |
+| `tenant:migration:` | 租户迁移进度 | 租户[迁移到独立数据库](./tenant#迁移已有租户)或清理旧数据的进度，key 为 `tenant:migration:{租户ID}` | 7 天 | `SysTenantMigrationService.STATE_KEY` |
 | `mp:token` | 小程序接口令牌 | 微信小程序的 access_token（发送订阅消息用），所有租户共用一个 | 微信返回的有效期减 5 分钟，令牌失效时重新获取 | `WeChatMiniClient.TOKEN_KEY` |
 | `mp:session:` | 小程序登录会话 | 微信小程序登录过程中暂存的 openid，key 为 `mp:session:{随机数}` | 10 分钟，选择租户或绑定成功后删除 | `SysMiniappAuthService.SESSION_KEY` |
 
@@ -69,7 +70,7 @@ private String failKey(String username) {
 }
 ```
 
-按租户保存的整体数据直接以租户 ID 作 key，例如业务参数 `bizrule:{租户ID}`（`SysBizRuleService`，没有租户上下文时按平台租户）、第三方集成的 access_token `im:token:{租户ID}:{平台}`。第三方授权的 `im:state:` 以随机数作 key，租户 ID 保存在值中，回调时据此设置租户上下文。微信小程序所有租户共用一个，`mp:token` 不带租户；`mp:session:` 以随机数作 key，值只有 openid，租户在选择租户或绑定时确定。以全局唯一 ID（用户 ID、会话 ID）作 key，或缓存平台共享的数据（系统字典、参数设置、存储配置）时不需要带租户；业务字典每个租户一份，缓存键带租户 ID。
+按租户保存的整体数据直接以租户 ID 作 key，例如业务参数 `bizrule:{租户ID}`（`SysBizRuleService`，没有租户上下文时按平台租户）、第三方集成的 access_token `im:token:{租户ID}:{平台}`。第三方授权的 `im:state:` 以随机数作 key，租户 ID 保存在值中，回调时据此设置租户上下文。微信小程序所有租户共用一个，`mp:token` 不带租户；`mp:session:` 以随机数作 key，值只有 openid，租户在选择租户或绑定时确定。以用户 ID、单据 ID 作 key 时也要带租户 ID（如 `login:perms:{租户ID}:{用户ID}`），因为使用[独立数据库](./tenant#租户独立数据库)的租户各自编号，ID 会重复。以随机数（会话 ID）作 key，或缓存平台共享的数据（系统字典、参数设置、存储配置）时不需要带租户；业务字典每个租户一份，缓存键带租户 ID。
 
 ## 进程内缓存
 
