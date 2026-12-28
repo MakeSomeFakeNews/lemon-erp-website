@@ -35,6 +35,8 @@ order: 19.6
 
 新增会占用工序数量的业务时，同步检查这几处：报工校验、改量、拆分、撤销上道报工、关闭工单。写操作先用 `MesWorkOrderService.lock` 锁定工单再读取数量，涉及多张工单时一次传入全部 ID（按顺序加锁，避免死锁）。锁定前读取过数据的事务用 `READ_COMMITTED`，否则 MySQL 锁定后读到的仍是旧数据。
 
+检验单、不合格品处理单、委外单还要在锁定工单之后，用各自 Mapper 的 `selectForUpdate` 锁定单据行，再重新读取校验。编辑、确认、删除、关闭都按「工单 → 单据」的顺序加锁，修改时换了工单的，新旧工单都要锁。
+
 ## 工序委外
 
 状态 `OpOutsourceStatus`：`DRAFT` → （`APPROVING`）→ `EXECUTING` → `DONE` / `CLOSED`。流程标识 `mes_op_outsource`，变量在 `MesFlowBusinesses` 中声明。
@@ -109,8 +111,10 @@ sequenceDiagram
 
 - **成品检验**：末道工序的报工与检验单按数量多对多对应（`mes_report_inspection`），由 `FqcCoverageService` 统一维护，不要在其他地方直接修改。检验单新建、改量、改为其他工单、删除草稿时，数量在检验单和待检任务之间转移；撤销报工只影响实际对应的数量，检验单保留，数量累加到 `mes_inspection.revoked_qty`。可完工入库的数量取 `FqcCoverageService.releasable`，不要直接汇总送检数量。没有对应产品的重复送检记为 `report_id` 为空，不放行。
 - **不合格品处理单**：撤销报工、重新检验时由 `FqcNcrSync` 在同一事务中减少待处置数量，审批中的撤销审批。
+- **已入库的产品**：撤销后剩余的有效合格数少于已完工入库数量时拒绝撤销（`mes.error.reportRevokeInspectedReceived`）。
 - **退料冲减**：按各完工入库单剩余的材料成本（`material_cost − returned_cost`）分摊，并冲减各自的入库流水。
 - **委外加工费**：撤销收回后，已转入产品的加工费超过剩余加工费时，`MesStockCosts.afterOutsourceRevoked` 从最近的完工入库单起扣减 `outsource_cost`，并按各单扣减的金额冲减该单入库流水的成本（只冲减仍在库的部分）；按标准成本完工的不处理。
+- **分摊尾差**：多行、多条流水之间分摊金额用 `Decimals.allocate`，合计精确且不出现负数，不要逐行四舍五入后把差额放到最后一行。
 
 ## 质量管理
 
