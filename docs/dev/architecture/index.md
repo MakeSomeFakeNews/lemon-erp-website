@@ -24,7 +24,6 @@
 | 权限 | `sys_menu` + `@ss`（`PermissionService`）+ `v-perm` | 接口加 `@PreAuthorize`，按钮加 `v-perm`，菜单登记到 `sys_menu` | [权限模型](./permission) |
 | 数据权限 | `framework/security/datascope` | 查询方法加 `@DataPermission`，表里有部门列和用户列 | [数据权限](./data-scope) |
 | 多租户 | `framework/tenant` + `TenantLineInnerInterceptor` | 新表加 `tenant_id`，唯一约束带 `tenant_id` | [SaaS 多租户](./tenant) |
-| 租户独立数据库 | `framework/tenant/database`（`TenantDataSources`、`TenantDataTransfer`） | 缓存键带租户 ID；跨租户处理逐库执行；没有 `tenant_id` 的租户数据表登记到 `TenantDataTransfer` | [SaaS 多租户 → 租户独立数据库](./tenant#租户独立数据库) |
 | 企业信息 | `framework/company`（`CompanyProfileProvider`）+ `SysCompanyService` | 需要企业名称、税号、纳税人类型、会计制度时注入契约读取；写预置科目编码按企业会计准则并经 `presetCode` 换算 | [企业信息与税务开发](../guide/company) |
 | 账套初始化 | `framework/tenant/reset`（`TenantDataCleaner`）+ `SysDataResetService` | 新的租户表在本模块的 `TenantDataCleaner.tables()` 中声明处理方式 | [SaaS 多租户 → 账套初始化](./tenant#账套初始化) |
 | 工作流 | `framework/workflow` + `lemon-workflow` | 声明 `FlowBusiness`、调用 `FlowApi`、监听 `FlowFinishedEvent` | [工作流引擎集成](./workflow) |

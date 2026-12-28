@@ -4,7 +4,7 @@ order: 5
 
 # SaaS 多租户
 
-柠檬ERP 支持以 SaaS 方式为多家企业提供服务。默认共享数据库、共享表，业务数据按 `tenant_id` 隔离；也可以让某个租户使用[独立数据库](#租户独立数据库)，两种租户同时存在，业务代码相同。开关为 `lemon.tenant.enabled`（环境变量 `LEMON_TENANT_ENABLED`），默认关闭。
+柠檬ERP 支持以 SaaS 方式为多家企业提供服务：共享数据库、共享表，业务数据按 `tenant_id` 隔离。开关为 `lemon.tenant.enabled`（环境变量 `LEMON_TENANT_ENABLED`），默认关闭。
 
 | 模式 | 行为 |
 | --- | --- |
@@ -17,9 +17,8 @@ order: 5
 
 - 业务表都有 `tenant_id BIGINT NOT NULL DEFAULT 1` 列，唯一约束为「原有列 + `tenant_id`」，编码、单号在租户内唯一（如 `UNIQUE KEY uk_warehouse_code (code, tenant_id)`）。
 - 开启后注册 MyBatis-Plus 的 `TenantLineInnerInterceptor`（处理器 `LemonTenantLineHandler`）：所有 SQL，包括 mapper XML 中的 JOIN、子查询、UNION，都自动追加 `tenant_id = 当前租户`；INSERT 自动填充 `tenant_id`。实体类中不需要 `tenantId` 字段，业务代码不需要关心租户。
-- 平台共享的表没有 `tenant_id` 列，登记在 `TenantProperties.ignoreTables`：菜单（`sys_menu`）、字典类型（`sys_dict_type`）、定时任务（`sys_job`、`sys_job_log`）、租户与套餐（`sys_tenant`、`sys_tenant_database`、`sys_tenant_package`、`sys_tenant_package_menu`）、系统参数（`sys_config`）、存储配置（`sys_storage_config`），以及只以全局唯一 ID 关联的关系表（`sys_user_role`、`sys_role_menu`、`sys_role_dept`）。
+- 平台共享的表没有 `tenant_id` 列，登记在 `TenantProperties.ignoreTables`：菜单（`sys_menu`）、字典类型（`sys_dict_type`）、定时任务（`sys_job`、`sys_job_log`）、租户与套餐（`sys_tenant`、`sys_tenant_package`、`sys_tenant_package_menu`）、系统参数（`sys_config`）、存储配置（`sys_storage_config`），以及只以全局唯一 ID 关联的关系表（`sys_user_role`、`sys_role_menu`、`sys_role_dept`）。
 - 字典数据（`sys_dict_data`）有 `tenant_id` 列，但同样登记在 `ignoreTables` 中、不由拦截器处理，由 `SysDictService` 按字典种类指定租户，见下文「字典」。
-- 微信小程序绑定（`sys_miniapp_user`）同样有 `tenant_id` 列、登记在 `ignoreTables` 中，由 `SysMiniappBindings` 指定租户。
 - Flowable 的 `ACT_*` / `FLW_*` 表不由拦截器处理，引擎按自己的 `TENANT_ID_` 隔离（见下文「工作流」）。
 
 ## 当前租户 TenantContext
@@ -48,115 +47,10 @@ TenantContext.runAs(tenantId, () -> doSomething());
 long total = TenantContext.callIgnore(() -> mapper.selectCount(null));
 ```
 
-登录前还不知道租户、需要按全局唯一的标识查找租户时（如微信小程序按 openid 查找绑定），数据统一存在平台库：表登记到 `TenantProperties.ignoreTables`，由专门的类在平台租户中读写并显式指定租户条件，例如 `SysMiniappBindings`（见 [微信小程序开发](../guide/miniapp#绑定关系)）。查到租户后再用 `callAs` 在该租户下继续处理。
-
-`callIgnore` 和 `@InterceptorIgnore(tenantLine = "true")` 只去掉租户条件，**只覆盖当前所在的一个数据库**。需要处理全部租户时，还要逐个数据库执行，见 [跨租户处理](#跨租户处理)。
+登录前还不知道租户、需要按全局唯一的标识跨租户查找时（如微信小程序按 openid 查找绑定），在 mapper 方法上加 `@InterceptorIgnore(tenantLine = "true")`，SQL 写在 mapper XML 中，查到租户后再用 `callAs` 在该租户下继续处理，例如 `SysMiniappUserMapper.selectByOpenid`（见 [微信小程序开发](../guide/miniapp#绑定关系)）。
 
 ::: warning 自建线程与 @Scheduled
 自己创建的线程、`@Scheduled` 方法没有租户上下文，开启 SaaS 后访问租户表会报错。异步处理用 `@Async`，定时任务实现 `JobHandler`（由调度器按租户执行），见 [新增定时任务](../guide/job)。
-:::
-
-## 租户独立数据库
-
-开通租户时「数据隔离」选择「独立数据库」（`sys_tenant.isolation` = `DATABASE`，枚举 `TenantIsolation`），该租户的账号、业务数据、流程引擎的 `ACT_*` 表都在自己的库中。页面操作见用户手册 [独立数据库](/manual/system/tenant#独立数据库)。
-
-租户库的表结构与平台库完全相同，仍保留 `tenant_id` 列和租户条件，因此 SQL、实体、mapper 都不需要区分两种租户。连接信息存于平台库的 `sys_tenant_database`，密码用 `SecretCipher` 加密、不返回前端；更换 `LEMON_SECRET_KEY`（未设置时为 `JWT_SECRET`）后需要重新填写。
-
-### 主要的类
-
-| 类 | 模块 | 职责 |
-| --- | --- | --- |
-| `TenantRoutingDataSource` | framework | 包装 `dataSource`，按 `TenantContext` 取连接，没有租户上下文时为平台库。MyBatis、Flowable、事务管理器都使用它 |
-| `TenantDataSources` | framework | 各租户的连接池：首次访问时建立，空闲时释放连接。请求线程只读内存，连接信息由后台线程定期重新读取 |
-| `TenantTransactionManager`、`TenantTransactionScope` | framework | 记录事务所在的数据库，事务中跨库时自动另开事务 |
-| `TenantDatabaseGuard` | framework | 执行 SQL 前检查事务所在的库就是当前租户的库 |
-| `TenantSchemaInstaller` | framework | 在空库中执行 `init.sql` 的建表、建索引语句 |
-| `TableRows` | framework | 按表名读写整行，平台数据副本和租户迁移共用 |
-| `SysTenantDatabaseService` | system | 连接信息的保存、校验，实现 `TenantDatabaseProvider` |
-| `SysTenantOrganization` | system | 新租户的组织、角色、基础数据；套餐变化后同步角色菜单 |
-| `SysTenantReplicator`、`SysTenantSyncService` | system | 平台数据的副本及其同步 |
-| `SysTenantMigrationService` | system | 共享租户迁移到独立数据库、清理旧数据 |
-| `FlowableTenantMigration` | workflow | 在租户库中建立、升级 `ACT_*` 表，实现 `TenantDatabaseMigration` |
-
-租户不存在、登记为独立数据库但缺少连接信息、密码无法解密时都直接报错，不会当作共享租户处理。某个租户库不可用时，该租户的请求在取连接超时（默认 5 秒）后失败，平台和其他租户不受影响。
-
-### 事务边界
-
-一个事务只在一个数据库中，**没有分布式事务**：
-
-- 事务中用 `TenantContext.callAs` / `runAs` 切换到另一个库的租户时，自动挂起当前事务，在目标库中另开一个。它**先提交，外层事务回滚时不会一起回滚**。跨库写入要能重复执行，或放到外层事务提交之后；
-- 切换到同一个库的租户（都是共享租户）时，仍在原来的事务中，行为不变；
-- 事务中直接用 `TenantContext.set` 换成另一个库的租户，执行 SQL 时报错「事务中切换到了使用另一个数据库的租户」。登录后才确定租户的流程，要在确定租户之后再开始事务。
-
-### 平台数据的副本
-
-权限、消息、大屏等 SQL 要与菜单、套餐、系统字典关联，关联的表必须在同一个库中，所以 `SysTenantReplicator` 把这些表复制到租户库：`sys_menu`、`sys_tenant_package`、`sys_tenant_package_menu`、`sys_dict_type`、平台的 `sys_dict_data`，以及本租户的 `sys_tenant` 记录。
-
-- **平台库是唯一来源**，副本整表替换，不能在租户库中修改；
-- 平台修改后发布 `PlatformDataChangedEvent`，事务提交后异步同步；启动时同步一次，之后定期对账（默认 10 分钟），补上失败的同步；也可以在页面上手动同步；
-- 系统参数、存储配置、定时任务、租户状态不复制，由 Service 用 `TenantContext.callAs(PLATFORM_TENANT_ID, ...)` 读取。
-
-新增平台共享的表时按用途选择：会在 SQL 中与租户表关联的，加入 `SysTenantReplicator.sources` 并在修改后发布事件；只由 Service 读取的，在平台租户中读取。
-
-### ID 会重复
-
-各租户库的自增主键各自编号，**不同租户的用户 ID、单据 ID 会相同**。缓存键、进程内的集合和锁、前端本地存储的键，用到 ID 时都要带上租户，见 [缓存](#缓存)。
-
-### 跨租户处理
-
-不加租户条件的查询、更新只覆盖一个库，用 `TenantDataSources` 的方法逐库执行：
-
-```java
-// 每个数据库执行一次，任何一个库失败时抛出：数据处理
-tenantDataSources.forEachDatabase(this::backfill);
-
-// 每个数据库查询一次，某个租户库不可用时跳过：统计展示
-long total = tenantDataSources.queryEachDatabase(attachmentMapper::countLocal).stream().mapToLong(Long::longValue).sum();
-```
-
-免登录、不知道租户的入口，要能从请求中确定租户，不要逐库查找。例如大屏投屏链接，独立数据库的租户在令牌开头带租户 ID（`BiScreenShareService`）。
-
-### 迁移已有租户
-
-`SysTenantMigrationService` 在后台线程中执行：停用租户并踢下线 → 等待正在处理的请求结束 → 建表 → 复制数据（主键、流程实例 ID 不变）→ 核对行数 → 复制平台数据 → 切换 → 等所有实例换用新的连接 → 恢复启用。进度存于缓存 `tenant:migration:{租户ID}`，与账套初始化互斥（`TenantResetGuard`）。
-
-共享库中的数据只读不改，切换前任何一步失败都恢复原状态。旧数据由平台确认后另行清理。
-
-需要复制的表来自两处：
-
-| 数据 | 来源 |
-| --- | --- |
-| 有 `tenant_id` 的表 | 各模块的 `TenantDataCleaner.tables()`（见 [账套初始化](#模块实现-tenantdatacleaner)），新表按约定声明后自动包含 |
-| 没有 `tenant_id`、以 ID 关联的表 | 模块实现 `TenantDataTransfer`：`SysTenantDataTransfer`（用户角色、角色菜单、角色部门）、`WfTenantDataTransfer`（流程引擎的表） |
-
-新增以 ID 关联、没有 `tenant_id` 的租户数据表时，必须登记到 `TenantDataTransfer`，否则迁移会遗漏：
-
-```java
-@Component
-public class OaTenantDataTransfer implements TenantDataTransfer {
-
-    /** 在有 tenant_id 的表复制之后调用 */
-    @Override
-    public void copy(TenantDataCopier copier) {
-        copier.forEachPage("oa_car", "tenant_id", copier.tenantId(), "id",
-                page -> copier.copyIn("oa_car_driver", "car_id", ids(page)));
-    }
-
-    /** 清理共享库中的旧数据，在有 tenant_id 的表删除之前调用 */
-    @Override
-    public void purge(TenantDataCopier copier) {
-        copier.forEachPage("oa_car", "tenant_id", copier.tenantId(), "id",
-                page -> copier.purgeIn("oa_car_driver", "car_id", ids(page)));
-    }
-
-    private static List<Object> ids(List<Map<String, Object>> page) {
-        return page.stream().map(row -> row.get("id")).toList();
-    }
-}
-```
-
-::: warning 升级 Flowable
-引擎没有跨库搬运数据的接口，`WfTenantDataTransfer` 直接按表复制，只包含本系统用到的表。升级 Flowable 大版本，或流程设计器使用了定时器、异步任务、子流程调用等新的节点类型时，要核对其中的表。
 :::
 
 ## 平台租户
@@ -225,7 +119,7 @@ public class OaTenantDataTransfer implements TenantDataTransfer {
 ## 租户套餐与租户管理员
 
 - **租户套餐**限定租户可用的菜单。其他租户的 `admin` 角色是租户管理员，菜单与套餐一致、随套餐修改自动同步；其他角色的权限也以套餐为上限。
-- **新建租户**（`SysTenantService.create`，在新租户的上下文中执行；使用独立数据库的先建表并复制平台数据，跨两个库、不是一个事务，失败时删除登记的租户）：
+- **新建租户**（`SysTenantService.create`，在新租户的上下文中执行）：
   1. 开通根部门、租户管理员账号（首次登录需修改密码）；
   2. 从平台复制内置岗位角色，菜单取与套餐的交集；
   3. 按 `@Order` 顺序调用各模块的 `TenantInitializer`，建立企业信息（企业名称为租户名称，会计制度与平台相同），从平台复制基础数据：规格属性及属性值（wms）、会计科目和币种（fin）、班次（hr）、预警规则（bi）、流程模型（workflow，复制为未发布的草稿，审批角色换成新租户中对应的角色）。
@@ -312,7 +206,7 @@ Flowable 实例由流程模块按 `TENANT_ID_` 经 `RuntimeService.bulkDeletePro
 return TenantContext.isPlatform() ? FAIL_KEY + username : FAIL_KEY + TenantContext.require() + ":" + username;
 ```
 
-以用户 ID、单据 ID 作为 key 时同样要带租户 ID（如 `login:perms:{租户ID}:{userId}`）：使用[独立数据库](#租户独立数据库)的租户各自编号，ID 会重复。缓存平台共享数据（如系统字典 `dict:{type}`）或以随机数作 key（如 `login:token:{tokenId}`）时不需要；业务字典按租户缓存为 `dict:{租户ID}:{type}`。
+以全局唯一 ID 作为 key（如 `login:perms:{userId}`）或缓存平台共享数据（如系统字典 `dict:{type}`）时不需要；业务字典按租户缓存为 `dict:{租户ID}:{type}`。
 
 ## 编写新代码的约定
 
@@ -322,10 +216,7 @@ return TenantContext.isPlatform() ? FAIL_KEY + username : FAIL_KEY + TenantConte
 | 平台共享的新表登记到 `TenantProperties.ignoreTables` | 没有 `tenant_id` 列，不能追加条件 |
 | 不写 `INSERT ... SELECT`，改为先查询再批量 `INSERT ... VALUES`（示例 `BiEtlService`） | 拦截器对它处理不完整：SELECT 有 JOIN 时追加的列名有歧义，UNION 不加条件 |
 | 不用 `TRUNCATE`，开启 SaaS 时改用带条件的 `DELETE`（示例 `SysOperLogService.clean`） | `TRUNCATE` 会清空所有租户的数据 |
-| 缓存键、进程内的集合和锁以编码、用户名或 ID 作 key 时带上租户 ID | 不同租户可以有同名用户、同编码数据；独立数据库的租户 ID 也会重复 |
-| 跨租户处理用 `TenantDataSources.forEachDatabase` / `queryEachDatabase` 逐库执行 | `callIgnore` 等只覆盖一个数据库 |
-| 事务中跨租户写入时，注意目标可能在另一个数据库 | 它在独立的事务中先提交，外层回滚时不会一起回滚 |
-| 没有 `tenant_id`、以 ID 关联的租户数据表登记到 `TenantDataTransfer` | 迁移到独立数据库时才会复制 |
+| 缓存键按租户内唯一值作 key 时带上租户 ID | 不同租户可以有同名用户、同编码数据 |
 | 不在自建线程、`@Scheduled` 中访问租户表 | 没有租户上下文会报错 |
 | 新租户需要的基础数据实现 `TenantInitializer` | 新租户开通后即可使用 |
 | 新建有 `tenant_id` 的表，在本模块的 `TenantDataCleaner.tables()` 中声明账套初始化时的处理方式（业务数据 / 基础资料 / 保留 / 自定义） | `DataResetTests.everyTenantTableIsDeclared` 扫描数据库检查，漏声明测试失败 |

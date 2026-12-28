@@ -100,7 +100,6 @@ com.lemon.erp.framework
 │   └── datascope @DataPermission 数据权限，DataScopes（按数据权限读取单条数据）
 ├── setting       Setting 系统参数定义、SettingService
 ├── tenant        TenantContext、TenantProperties、TenantInitializer、PlatformFeatures
-│   ├── database  TenantDataSources、TenantDataTransfer 等：租户独立数据库的路由、事务、建表、迁移
 │   └── reset     TenantDataCleaner、TenantTable、TenantResetGuard：账套初始化
 ├── todo          TodoProvider：首页待办契约
 └── workflow      FlowApi、FlowBusiness、FlowFinishedEvent 等工作流契约，ApprovalFlow、ApprovalSupport（单据提交审批），ApproveStatus

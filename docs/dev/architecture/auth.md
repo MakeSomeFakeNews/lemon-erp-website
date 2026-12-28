@@ -53,7 +53,7 @@ order: 2
 | 缓存键 | 内容 | 过期 | 清理时机 |
 | --- | --- | --- | --- |
 | `login:token:{tokenId}` | `OnlineSession` 登录会话 | 登录有效期 | 退出登录、强制下线、停用 / 删除账号、重置密码、租户停用或到期 |
-| `login:perms:{租户ID}:{userId}` | `LoginUser`（角色、权限、数据权限、租户、门户关联） | 30 分钟 | 用户、角色、菜单、部门、租户套餐变更后（事务提交后清理） |
+| `login:perms:{userId}` | `LoginUser`（角色、权限、数据权限、租户、门户关联） | 30 分钟 | 用户、角色、菜单、部门、租户套餐变更后（事务提交后清理） |
 
 ## 请求认证
 
@@ -89,7 +89,7 @@ SSE 流式输出（AI 问数）结束时 Servlet 容器会对原请求做一次 
 校验在 `BiScreenShareService.resolve` 中完成：
 
 1. 令牌是 `SecureRandom` 生成的 16 字节（128 位）随机数的十六进制（32 个字符），保存在 `bi_screen_share.token`（唯一索引）；长度不是 32 的直接拒绝。
-2. 请求没有租户上下文，用 `TenantContext.callIgnore` 在平台库中按令牌查找；使用[独立数据库](./tenant#租户独立数据库)的租户，令牌前 8 位是租户 ID，据此到该租户的库中查找。再用 `TenantContext.callAs(链接所属租户, ...)` 统计数据，因此只能看到创建该链接的租户的数据。
+2. 请求没有租户上下文，用 `TenantContext.callIgnore` 跨租户按令牌查找，再用 `TenantContext.callAs(链接所属租户, ...)` 统计数据，因此只能看到创建该链接的租户的数据。
 3. 链接不存在、已停用（`status = 0`）或已过有效期（`expire_time`）时统一提示「投屏链接无效、已停用或已过期」，不区分原因。
 4. 最近访问时间（`last_access_time`）最多每 5 分钟更新一次，避免每次刷新都写库。
 
@@ -141,7 +141,7 @@ SSE 流式输出（AI 问数）结束时 Servlet 容器会对原请求做一次 
 3. 绑定时调用 `AuthService.authenticate`：与 `login` 共用租户解析、锁定检查、验证码、密码校验、账号状态、失败计数和登录日志，只是不签发令牌；随后 `loginAs` 签发令牌并保存绑定（替换该微信在本租户的绑定和该用户原有的绑定）；
 4. `login` 和 `loginAs` 最终都调用 `issue()`，小程序的令牌与 Web 端完全相同，同样受「同一账号只允许一处登录」、强制下线、停用账号的约束。
 
-登录时还没有租户上下文，所有租户的绑定都存在平台库，由 `SysMiniappBindings` 读写。完整流程见 [微信小程序开发](../guide/miniapp#登录与绑定)。
+绑定关系在登录时还没有租户上下文，`SysMiniappUserMapper.selectByOpenid` 用 `@InterceptorIgnore(tenantLine = "true")` 跨租户查询。完整流程见 [微信小程序开发](../guide/miniapp#登录与绑定)。
 
 ## LoginUser
 

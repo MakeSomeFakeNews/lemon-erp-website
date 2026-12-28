@@ -49,7 +49,6 @@ logging:
 | `UPLOAD_PATH` | 是 | `/data/lemon-erp/uploads` | 头像、商品图片等公开文件目录（使用本地磁盘时），需要持久化并备份 |
 | `LEMON_UPLOAD_ATTACHMENTPATH` | 建议 | `/data/lemon-erp/attachments` | 业务附件目录（使用本地磁盘时），默认是工作目录下的 `./attachments` |
 | `LEMON_TENANT_ENABLED` | 否 | `false` | 是否开启 SaaS 多租户 |
-| `LEMON_TENANT_DB_POOL_SIZE` | 否 | `10` | 每个租户独立数据库的最大连接数，见 [租户独立数据库](#租户独立数据库) |
 | `LEMON_DEMO_ENABLED` | 否 | `false` | 是否开启演示模式（只能查看），见 [搭建演示环境](./demo) |
 | `LEMON_MINIAPP_APP_ID` / `LEMON_MINIAPP_APP_SECRET` | 否 | `wx0123456789abcdef` / `***` | 微信小程序的 AppID / AppSecret，不用小程序时不设置 |
 | `LEMON_MINIAPP_SUBSCRIBE_TEMPLATE_ID` | 否 | 公众平台中的模板 ID | 审批提醒的订阅消息模板，不设置时不推送 |
@@ -200,27 +199,9 @@ fc-list :lang=zh
 | 文件存储 | 使用本地磁盘时，`UPLOAD_PATH` 和附件目录挂载同一个共享存储（NFS 等）；或在「系统管理 → 存储配置」中改用对象存储，见下文「文件存储」 |
 | 定时任务 | 只在一个实例上 `LEMON_JOB_ENABLED=true`，其他实例为 `false`，否则任务会在每个实例上各执行一次 |
 | 流程引擎 | Flowable 共用同一个数据库，多实例之间由引擎的乐观锁保证一致 |
-| 租户独立数据库 | 每个实例各有一份连接池；修改连接信息后，其他实例在 1 分钟内自动换用。所有实例的 `LEMON_SECRET_KEY` 必须相同，否则无法解密数据库密码 |
 | 第三方集成 | 授权登录的 state（`im:state:`）和应用 access_token 在缓存中，发起授权与回调可能落在不同实例，必须使用 Redis |
 | 微信小程序 | 登录会话（`mp:session:`）和 access_token（`mp:token`）在缓存中，登录与选择租户、绑定可能落在不同实例，必须使用 Redis |
 | 智能（AI） | 问数的流式回答、数据整理任务、报告生成都在接收请求的实例的进程内线程池中执行，不需要会话保持；服务重启时进行中的任务中断（30 分钟后显示为已中断，可重新发起）。定时生成的周报、月报跟随定时任务，只在开启定时任务的实例上执行 |
-
-## 租户独立数据库 {#租户独立数据库}
-
-开启 SaaS 后，可以让部分租户使用独立的数据库（见用户手册 [独立数据库](../../manual/system/tenant#独立数据库)）。部署时注意：
-
-- **数据库类型**与平台库相同，可以在另一台服务器上；连接参数（时区、字符集等）沿用平台库的 `DB_URL`，不能单独设置；
-- **账号权限**：建议每个租户库使用单独的账号，只授予该库的权限。账号需要能建表、改表，流程引擎的表在开通和升级时由后端建立。需要自动建库时，MySQL 账号还要有 `CREATE` 权限；PostgreSQL 要先建好空库；
-
-  ```sql
-  CREATE DATABASE lemon_tenant_a DEFAULT CHARSET utf8mb4;
-  CREATE USER 'lemon_a'@'%' IDENTIFIED BY '强密码';
-  GRANT ALL PRIVILEGES ON lemon_tenant_a.* TO 'lemon_a'@'%';
-  ```
-
-- **连接数**：最多约为「租户库数 × `LEMON_TENANT_DB_POOL_SIZE` × 后端实例数」，再加上平台库的连接。同一台服务器上的租户库较多时，调小该值或调大数据库的 `max_connections`；
-- **PostgreSQL 建表脚本**：发布包和 Docker Compose 已经包含。自己构建 jar 时，先运行 `python3 scripts/generate_postgresql.py > sql/init-postgresql.sql` 再打包，或用 `lemon.tenant.database.schema-location` 指定文件；
-- **升级和备份**要包含每个租户库，见 [升级与数据备份](./upgrade#使用独立数据库的租户)。
 
 ## 文件存储 {#文件存储}
 
