@@ -1,0 +1,150 @@
+---
+order: 19.6
+---
+
+# 车间执行与质量任务
+
+本页说明 mes 模块中工序委外、派工、倒冲、班次、设备点检、MRP 分时段，以及质量管理的检验任务、出货检验、拆分处置、批次追溯的实现：数据放在哪里、数量怎么互相约束、扩展时改哪里。代码在 `lemon-modules/lemon-mes`（包 `com.lemon.erp.modules.mes`）。用户手册见[生产制造](/manual/mes/)和[质量管理](/manual/qms/)。工单完工、领料校验和生产统计见[工单完工与生产统计](./mes-stat)。
+
+::: info 仅限开发版
+以上功能在 `dev` 分支，v1.3.1 没有。升级脚本见[生产与质量功能升级](../deploy/upgrade#生产与质量功能升级)。
+:::
+
+## 一览
+
+| 功能 | Service | 表 | 接口 | 权限 |
+| --- | --- | --- | --- | --- |
+| 工序委外 | `MesOpOutsourceService` | `mes_op_outsource`、`_item`、`_log` | `/mes/op-outsource` | `mes:opOutsource:list/add/move` |
+| 派工、我的任务 | `MesDispatchService` | `mes_dispatch` | `/mes/dispatch`、`/mes/dispatch/mine` | `mes:dispatch:list/edit`、`mes:dispatch:mine` |
+| 倒冲 | `WoBackflushService` | `mes_material_plan.backflush`、`mes_wo_doc.backflush_doc_id` | `GET /mes/wo/{id}/backflush?qty=` | 随完工入库 |
+| 撤销报工 | `WoReportService.revoke` | — | `DELETE /mes/wo/{id}/report/{reportId}` | `mes:wo:reportRevoke` |
+| 班次 | `MesShiftService` | `mes_shift`、`mes_work_center.shift_ids` | `/mes/shift`、`/mes/shift/current` | 维护 `mes:wc:edit` |
+| 设备点检 | `MesEquipmentCheckService` | `mes_check_item`、`mes_equipment_check`、`_item` | `/mes/equipment-check` | `mes:eqCheck:list/add/setup` |
+| MRP 分时段 | `MesMrpService`、`MrpCalculator` | `mes_mrp_run.bucket`、`mes_mrp_result.late_*` | `POST /mes/mrp/run` | `mes:mrp:run` |
+| 检验任务 | `MesInspectionTaskService` | `mes_inspection`（状态 `PENDING`） | `/mes/inspection` | `mes:qc:*` |
+| 出货检验 | `MesShipmentInspection` | `mes_material_plan.oqc_required` | 由发货通知调用 | `mes:qc:*` |
+| 拆分处置 | `QmsNcrService` | `qms_ncr_line` | `/qms/ncr/{id}/review`、`/sort-result` | `qms:ncr:edit` |
+| 批次追溯 | `QmsTraceService` | 只读 | `GET /qms/trace` | `qms:trace:list` |
+
+## 工序数量由哪些业务共用
+
+一道工序能做多少，由上道工序的累计合格数决定。报工、工序委外、派工都要占用这个数量，所以统一在 `WoOpQty` 中计算，不要在各自的 Service 里另写一份：
+
+| 量 | 含义 |
+| --- | --- |
+| `WoOpQty.cap` | 本工序的上限：第一道工序为工单数量，其他为上道工序的累计合格数 |
+| `mes_wo_op.outsource_open_qty` | 正在委外的数量 = 在加工商处 + 收回待检 |
+| 还可报工 | 上限 − 本工序合格 − 本工序报废 − 正在委外 |
+| 可派数量 | 工单数量 − 前序工序报废 − 本工序已报工 − 正在委外 − 其他未完成的派工 |
+
+新增会占用工序数量的业务时，同步检查这几处：报工校验、改量、拆分、撤销上道报工、关闭工单。写操作先锁定工单行再读取数量，避免并发超出。
+
+## 工序委外
+
+状态 `OpOutsourceStatus`：`DRAFT` → （`APPROVING`）→ `EXECUTING` → `DONE` / `CLOSED`。流程标识 `mes_op_outsource`，变量在 `MesFlowBusinesses` 中声明。
+
+- **收回即报工**：收回的合格、报废写一条 `mes_report`，用 `outsource_log_id` 关联收发记录，没有工时、操作员和计件工资。人员计件统计要排除这类记录。
+- **撤销**只能从委外单发起，复用撤销报工的校验；`WoReportService.revoke` 遇到 `outsource_log_id` 不为空的记录直接拒绝。
+- **收回检验**：工序设置了收回检验时，收回只增加待检数量并生成过程检验任务，检验确认、不合格处置再调用 `acceptChecked` / `scrapChecked` / `redoChecked`。
+
+### 加工费
+
+mes 不依赖 fin，通过同一事务中的事件传递：
+
+```mermaid
+sequenceDiagram
+    participant W as WoReportService（mes）
+    participant F as FinBillService（fin）
+    W->>W: 合格数计入工序，加工费写入 mes_report
+    W-->>F: OpOutsourceAcceptedEvent
+    F->>F: 生成应付单（来源 OP_OUTSOURCE）
+    W-->>F: OpOutsourceRevokedEvent（撤销时）
+    F->>F: 删除应付单；已核销或已制证时抛出异常，整个撤销回滚
+```
+
+金额在计入进度时一次算好，存在报工上：`outsource_amount`（含税）、`outsource_tax`、`outsource_cost`（计入成本的金额，小规模纳税人等于含税金额）。应付单、实时成本、月末成本核算都取这几个字段，因此三处一致。
+
+应付单生成的凭证直接借记生产成本，月末的成本结转凭证**不再**为加工费做分录，否则会重复。
+
+## 派工
+
+- 一条 `mes_dispatch` 派给人员、班组（部门）或设备。填写了人员的只有本人能看到，只有班组的成员都能看到。
+- 工人从任务报工走 `/mes/dispatch/mine/{id}/report`，按任务的归属校验，**不要求**工单的权限和数据权限；数量、首件、期间等规则与按工单报工共用同一段代码。
+- 按工单报工时，也会自动匹配操作员的派工（本人的优先，其次所在班组的），写入 `mes_report.dispatch_id`。
+- 工单完工、关闭后未完成的派工显示为已取消，不需要另外处理。
+
+流转卡由浏览器打印（`views/mes/wo/flowCard.js`），二维码内容只有工单号，不使用 JasperReports 打印模板。
+
+## 倒冲
+
+`MesWoDocService` 保存完工入库时，在同一事务中先调用 `WoBackflushService` 生成并确认领料单，**再**计算完工成本，因此实时成本和月末核算都不需要区分倒冲和手工领料。
+
+本次扣料 = 需求 × (累计完工 + 报工报废) ÷ 工单数量 + 已补料 − 已领，不小于 0，合计不超过需求。库存按先到期先出选取，不足时抛出 `mes.error.backflushStockShort` 并列出全部不足的物料。完工入库表单用 `GET /mes/wo/{id}/backflush?qty=` 预览，和实际扣料是同一个计算。
+
+## 班次
+
+`mes_work_center.shift_ids` 为逗号分隔的班次 ID。勾选班次后，每日工时 `daily_hours` **直接保存**为各班次工时之和（修改班次工时时一并更新），所以排程、负荷、OEE、看板都不需要改动。
+
+当前班次为最近一个已开始超过 30 分钟的班次；报工日期取班次开始的日期。不要在新代码中用 `LocalDate.now()` 作为夜班的报工日期，取 `GET /mes/shift/current` 返回的 `date`。
+
+与人事考勤的班次 `hr_shift` 是两套数据，互不影响。
+
+## 设备点检
+
+- 点检项目 `mes_check_item` 整体替换保存；点检记录把项目名称、标准、上下限**快照**到 `mes_equipment_check_item`，之后修改项目不影响历史。
+- 某台设备某天是否需要点检，由 `WorkCalendar`（工作日 + 工厂日历）计算，不在 SQL 中判断。首页待办、定时提醒、月度点检表共用这个判断。
+- 有异常并选择报修时，设备已有未完成的维修单就关联它，否则生成一张，不校验点检人的维护单新增权限。
+- 设备标签的模板标识为 `label.equipment`，在前端 `utils/labels.js` 中登记。
+
+## MRP 分时段
+
+`MrpBucket`：`NONE` 合并计算、`DAY`、`WEEK`。页面默认 `WEEK`；接口不传 `bucket` 时为 `NONE`，已有的调用方结果不变。
+
+`MrpCalculator` 是纯计算类，不访问数据库。它对每个物料按时段顺序滚动：
+
+1. 期初：第一段为库存，之后为上一段的结余（含按批量多出的部分）；
+2. 加上到货时段不晚于本段的在途，减去已分配、毛需求和安全库存；
+3. 不够时，先用**之后**才到的在途抵扣，记为需催交（`late_qty`、`late_date`、`late_docs`），不重复建议；
+4. 仍不够的为净需求，再按批量规则取整。
+
+没有批量规则时，各段净需求之和等于合并计算的净需求。修改算法时用这一点核对。
+
+## 质量管理
+
+### 检验任务
+
+`MesInspectionTaskService` 在业务发生时生成状态为 `PENDING` 的检验单，结论 `result` 为空。统计合格率的查询只取 `CONFIRMED`，读取 `result` 前要考虑空值。
+
+手工新建同一来源的检验单时会替代对应的待检任务。新增一种自动生成的检验时，在该 Service 中加方法，由业务 Service 在同一事务中调用，并处理好取消、撤销时删除或扣减任务。
+
+### 出货检验契约
+
+发货通知在 scm 模块，scm 不能依赖 mes，因此由 framework 定义契约 `framework/quality/ShipmentInspection`，mes 实现：
+
+| 方法 | 调用时机 |
+| --- | --- |
+| `onPicked` | 确认拣货后，按物料 + 批次生成任务；重新拣货时调整还没有检验的 |
+| `onCancelled` | 取消发货通知，删除还没有检验的 |
+| `checkShip` | 出库前，合格数量不足时抛出异常 |
+| `checkDirect` | 不经过发货通知直接出库，含需要检验的物料时抛出异常 |
+| `results` | 发货通知详情列出检验情况 |
+
+新增一种直接销售出库的入口时，**必须**调用 `checkDirect`，否则可以绕过检验。
+
+### 拆分处置
+
+处置明细在 `qms_ncr_line`，每种处置一行，合计等于待处置数量；`qms_ncr.disposition` 只保存数量最多的一种，用于列表显示和流程条件。流程变量另有 `scrapQty`、`concessionQty`，需要按报废数量走不同审批时使用它们，不要只判断 `disposition`。
+
+有挑选时状态为 `SORTING`，录入结果后合格的放行，不合格的回到 `OPEN` 继续评审。执行过部分处置的处理单不能取消、删除。
+
+### 批次追溯
+
+`QmsTraceService` 按工单关联批次：工单净领用的批次 ↔ 工单完工入库的批次，逐层展开，最多 1000 个节点。只读，跨模块的表通过所属模块的 Service 或 mapper XML 中的只读 JOIN 获取。结果不含价格，因此不需要成本权限。
+
+## 小程序
+
+| 页面 | 位置 | 接口 |
+| --- | --- | --- |
+| 我的任务、任务报工 | `pkg-mes/task` | `/mes/dispatch/mine` |
+| 设备点检 | `pkg-mes/check` | `/mes/equipment-check/today`、`/form` |
+| 现场照片 | `pkg-mes/components/PhotoPanel.vue` | `/system/attachment`；单据未保存时先暂存，保存后上传 |

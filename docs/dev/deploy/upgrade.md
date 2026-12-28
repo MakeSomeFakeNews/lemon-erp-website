@@ -112,6 +112,41 @@ redis-cli -a 密码 del settings:all
 
 两组脚本均可重复执行。项目税率脚本只移除固定的 6% 数据库默认值。库存属性脚本将现有物料保留为库存型，产品类型为「服务」的也不会自动转换。升级后建议在测试环境核对原项目税率、物料库存属性、混合销售出库和制证预览。制证预览与群晖健康检查不涉及表结构变更。
 
+### 生产与质量功能升级
+
+::: info 仅限开发版
+适用于 ERP 的 `dev` 分支。v1.3.1 用户继续使用正式版时无需执行。新建空库使用对应数据库的最新初始化脚本即可。
+:::
+
+先备份并暂停写入，完成上面几项升级后，按下表**从上到下**的顺序执行当前数据库类型的脚本，再更新后端、Web 和小程序，最后清空「用户权限」「字典数据」缓存。
+
+| 变更 | MySQL | PostgreSQL |
+| --- | --- | --- |
+| 不合格品按数量拆分处置、录入挑选结果，「撤销报工」按钮。升级时**正在审批**的返工处置没有保存入库仓库，需要拒绝或撤回后重新评审 | [20261227_mes_qms_fix.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_qms_fix.sql) | [20261227_mes_qms_fix.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_qms_fix.sql) |
+| 检验单不良明细，不合格品、8D 关联服务工单。必须在 `mes_qms_fix` 之后执行 | [20261227_qms_defect_ticket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_defect_ticket.sql) | [20261227_qms_defect_ticket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_defect_ticket.sql) |
+| 自动检验任务（待检状态）、批次追溯菜单 | [20261227_qms_task_trace.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_task_trace.sql) | [20261227_qms_task_trace.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_task_trace.sql) |
+| 工序委外、加工费应付与成本 | [20261227_wo_op_outsource.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_wo_op_outsource.sql) | [20261227_wo_op_outsource.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_wo_op_outsource.sql) |
+| MRP 分时段计算、需催交 | [20261227_mrp_bucket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mrp_bucket.sql) | [20261227_mrp_bucket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mrp_bucket.sql) |
+| 倒冲领料 | [20261227_wo_backflush.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_wo_backflush.sql) | [20261227_wo_backflush.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_wo_backflush.sql) |
+| 派工、我的任务 | [20261227_mes_dispatch.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_dispatch.sql) | [20261227_mes_dispatch.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_dispatch.sql) |
+| 出货检验 | [20261227_qms_oqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_oqc.sql) | [20261227_qms_oqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_oqc.sql) |
+| 设备点检 | [20261227_mes_equipment_check.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_equipment_check.sql) | [20261227_mes_equipment_check.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_equipment_check.sql) |
+| 生产分班次 | [20261227_mes_shift.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_shift.sql) | [20261227_mes_shift.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_shift.sql) |
+
+脚本都可以重复执行，新功能默认不启用，已有的工单、检验单、物料设置不变：
+
+- 新菜单、按钮已按职责授权给内置角色，租户套餐中有对应原有页面（生产工单、设备维护、SPC 控制图等）的自动加入。**自定义角色**需要手工勾选，例如工人使用的角色要勾选「我的任务」「点检录入」；
+- 升级后，勾选了「来料检验」「完工需成品检验」的物料和需要首件检验的工序，会自动生成检验任务，质检员不用再手工新增；
+- MRP 运算弹窗默认改为**按周**计算，同一物料可能出现多行。需要和以前一样时选择「合并计算」。
+
+### 取消反记账
+
+::: info 仅限开发版
+`dev` 分支（[#207](https://github.com/MakeSomeFakeNews/lemon-erp/issues/207)）取消了凭证「反记账」，不涉及表结构变更。
+:::
+
+升级后已记账的凭证只能[红字冲销](../../manual/fin/voucher#红字冲销)。习惯用反记账改错的会计，升级前请先了解新的更正方法。需要用反记账处理的凭证，在升级前处理完。
+
 ### 数据库变更
 
 以下脚本列表和 MySQL 命令仅适用于 MySQL。PostgreSQL 使用[独立的升级目录](./postgresql#已有-postgresql-库升级)。

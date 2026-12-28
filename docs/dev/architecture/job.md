@@ -43,6 +43,8 @@ public interface JobHandler {
 | `scm.reorder` | 补货提醒 | `0 30 8 * * *` | |
 | `mes.maintainRemind` | 设备保养提醒 | `0 30 8 * * *` | `days=3` |
 | `mes.woOverdue` | 工单逾期提醒 | `0 40 8 * * *` | |
+| `mes.opOutsourceOverdue`（开发版） | 工序委外逾期提醒 | `0 45 8 * * *` | |
+| `mes.equipmentCheckRemind`（开发版） | 设备点检提醒 | `0 0 10 * * *` | |
 | `mes.ecnEffect` | 工程变更生效 | `0 5 0 * * *` | |
 | `qms.capaOverdue` | 纠正预防逾期提醒 | `0 20 9 * * *` | |
 | `fin.arOverdue` | 应收逾期提醒 | `0 0 9 * * *` | |

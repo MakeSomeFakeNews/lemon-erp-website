@@ -4,7 +4,7 @@ import { withBase } from 'vitepress'
 
 const STATS = [
   { value: '14', label: '大业务模块' },
-  { value: '171', label: '功能页面' },
+  { value: '190+', label: '功能页面' },
   { value: '20+', label: '可接入审批的业务单据' },
   { value: '100%', label: '开源，无功能限制' }
 ]
@@ -28,7 +28,7 @@ const MODULES = [
   {
     key: 'qms', name: '质量', image: 'qms-spc', link: '/manual/qms/',
     title: '检验、不良处理与质量分析闭环',
-    points: ['检验方案支持 GB/T 2828.1 AQL 抽样', '来料、过程、成品、首件检验，逐项录入自动判定', '不合格品 MRB 评审，联动冻结、报废、返工；8D 纠正预防', '合格率趋势、不良柏拉图、SPC 控制图与 Cp / Cpk']
+    points: ['检验方案支持 GB/T 2828.1 AQL 抽样', '来料、过程、成品、首件、出货检验，自动生成任务，逐项录入自动判定', '不合格品 MRB 评审，联动冻结、报废、返工；8D 纠正预防', '合格率趋势、不良柏拉图、SPC 控制图与 Cp / Cpk']
   },
   {
     key: 'fin', name: '财务', image: 'fin-report', link: '/manual/fin/',
