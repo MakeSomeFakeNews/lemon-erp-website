@@ -107,8 +107,8 @@ sequenceDiagram
 
 ## 撤销报工的联动
 
-- **成品检验**：末道工序的报工用 `mes_report.fqc_inspection_id` 关联检验单。撤销时检验单保留，数量累加到 `mes_inspection.revoked_qty`；可完工入库的数量按每张检验单扣除撤销数量后计算（`FqcCredit`），不要直接汇总送检数量。
-- **委外加工费**：撤销收回后，已转入产品的加工费超过剩余加工费时，`MesStockCosts.afterOutsourceRevoked` 冲减在库产品的成本和完工入库单的 `outsource_cost`；按标准成本完工的不处理。
+- **成品检验**：末道工序的报工与检验单按数量多对多对应（`mes_report_inspection`），由 `FqcCoverageService` 统一维护，不要在其他地方直接修改。检验单新建、改量、改为其他工单、删除草稿时，数量在检验单和待检任务之间转移；撤销报工只影响实际对应的数量，检验单保留，数量累加到 `mes_inspection.revoked_qty`。可完工入库的数量取 `FqcCoverageService.releasable`，不要直接汇总送检数量。
+- **委外加工费**：撤销收回后，已转入产品的加工费超过剩余加工费时，`MesStockCosts.afterOutsourceRevoked` 从最近的完工入库单起扣减 `outsource_cost`，并按各单扣减的金额冲减该单入库流水的成本（只冲减仍在库的部分）；按标准成本完工的不处理。
 
 ## 质量管理
 
