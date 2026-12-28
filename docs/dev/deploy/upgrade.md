@@ -116,27 +116,11 @@ redis-cli -a 密码 del settings:all
 
 新建空库直接使用对应数据库的最新初始化脚本，不需要执行本节。
 
-先备份并暂停写入，完成上面几项升级后，按下表**从上到下**的顺序执行当前数据库类型的脚本，再更新后端、Web 和小程序，最后清空「用户权限」「字典数据」缓存。
+先备份并暂停写入，完成上面几项升级后，执行当前数据库类型的脚本（只有一个），再更新后端、Web 和小程序，最后清空「用户权限」「字典数据」缓存。
 
 | 变更 | MySQL | PostgreSQL |
 | --- | --- | --- |
-| 不合格品按数量拆分处置、录入挑选结果，「撤销报工」按钮。升级时**正在审批**的返工处置没有保存入库仓库，需要拒绝或撤回后重新评审 | [20261227_mes_qms_fix.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_qms_fix.sql) | [20261227_mes_qms_fix.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_qms_fix.sql) |
-| 检验单不良明细，不合格品、8D 关联服务工单。必须在 `mes_qms_fix` 之后执行 | [20261227_qms_defect_ticket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_defect_ticket.sql) | [20261227_qms_defect_ticket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_defect_ticket.sql) |
-| 自动检验任务（待检状态）、批次追溯菜单 | [20261227_qms_task_trace.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_task_trace.sql) | [20261227_qms_task_trace.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_task_trace.sql) |
-| 工序委外、加工费应付与成本 | [20261227_wo_op_outsource.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_wo_op_outsource.sql) | [20261227_wo_op_outsource.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_wo_op_outsource.sql) |
-| MRP 分时段计算、需催交 | [20261227_mrp_bucket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mrp_bucket.sql) | [20261227_mrp_bucket.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mrp_bucket.sql) |
-| 倒冲领料 | [20261227_wo_backflush.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_wo_backflush.sql) | [20261227_wo_backflush.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_wo_backflush.sql) |
-| 派工、我的任务 | [20261227_mes_dispatch.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_dispatch.sql) | [20261227_mes_dispatch.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_dispatch.sql) |
-| 出货检验 | [20261227_qms_oqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_oqc.sql) | [20261227_qms_oqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_oqc.sql) |
-| 设备点检 | [20261227_mes_equipment_check.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_equipment_check.sql) | [20261227_mes_equipment_check.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_equipment_check.sql) |
-| 生产分班次 | [20261227_mes_shift.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_shift.sql) | [20261227_mes_shift.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_shift.sql) |
-| 检验单记录报工已撤销的数量，不再用于完工入库 | [20261227_mes_report_fqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_report_fqc.sql) | [20261227_mes_report_fqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_report_fqc.sql) |
-| 报工与成品检验单按数量对应 | [20261227_mes_report_inspection.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_report_inspection.sql) | [20261227_mes_report_inspection.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_report_inspection.sql) |
-| 重复送检的数量不放行，完工入库单记录退料已冲减的成本 | [20261227_mes_fqc_return.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_fqc_return.sql) | [20261227_mes_fqc_return.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_fqc_return.sql) |
-| 出货检验不合格、但没有冻结的数量（检验单新字段 `unfrozen_qty`） | [20261228_mes_oqc_unfrozen.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_mes_oqc_unfrozen.sql) | [20261228_mes_oqc_unfrozen.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_mes_oqc_unfrozen.sql) |
-| 出货检验按库位记录的实物台账（新表 `mes_oqc_lot`）。执行过开发版 `mes_oqc_recheck` 脚本的库，已拣货还没有出库的发货通知须重新检验 | [20261228_mes_oqc_lot.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_mes_oqc_lot.sql) | [20261228_mes_oqc_lot.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_mes_oqc_lot.sql) |
-| 检验单记录录入时各库位的拣货数量（检验单新字段 `pick_snapshot`）。升级前保存的出货检验草稿须重新保存后再确认 | [20261228_mes_oqc_snapshot.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_mes_oqc_snapshot.sql) | [20261228_mes_oqc_snapshot.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_mes_oqc_snapshot.sql) |
-| 出货检验的实物台账按序列号逐件记录（`mes_oqc_lot` 新字段 `serial_no`）。执行过开发版脚本的库，序列号管理的物料已拣货还没有出库的发货通知须重新检验 | [20261228_mes_oqc_serial.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_mes_oqc_serial.sql) | [20261228_mes_oqc_serial.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_mes_oqc_serial.sql) |
+| 生产与质量的全部变更。升级时**正在审批**的返工处置没有保存入库仓库，需要拒绝或撤回后重新评审 | [20261228_production_quality.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_production_quality.sql) | [20261228_production_quality.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_production_quality.sql) |
 
 脚本都可以重复执行，新功能默认不启用，已有的工单、检验单、物料设置不变：
 
