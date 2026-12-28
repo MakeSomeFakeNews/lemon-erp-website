@@ -132,11 +132,14 @@ redis-cli -a 密码 del settings:all
 | 出货检验 | [20261227_qms_oqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_qms_oqc.sql) | [20261227_qms_oqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_qms_oqc.sql) |
 | 设备点检 | [20261227_mes_equipment_check.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_equipment_check.sql) | [20261227_mes_equipment_check.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_equipment_check.sql) |
 | 生产分班次 | [20261227_mes_shift.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_shift.sql) | [20261227_mes_shift.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_shift.sql) |
+| 报工关联成品检验单，撤销报工后原检验合格数作废 | [20261227_mes_report_fqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_report_fqc.sql) | [20261227_mes_report_fqc.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_report_fqc.sql) |
 
 脚本都可以重复执行，新功能默认不启用，已有的工单、检验单、物料设置不变：
 
 - 新菜单、按钮已按职责授权给内置角色，租户套餐中有对应原有页面（生产工单、设备维护、SPC 控制图等）的自动加入。**自定义角色**需要手工勾选，例如工人使用的角色要勾选「我的任务」「点检录入」；
 - 升级后，勾选了「来料检验」「完工需成品检验」的物料和需要首件检验的工序，会自动生成检验任务，质检员不用再手工新增；
+- 升级前的报工没有关联检验单，撤销这些报工时，系统只保证可入库数量不超过剩余的合格数，请人工核对撤销的是哪一批；
+- 物料启用倒冲后，最后一次完工入库之后才报工报废的，报废耗用的倒冲物料不会自动扣减，需要盘点调整；
 - MRP 运算弹窗默认改为**按周**计算，同一物料可能出现多行。需要和以前一样时选择「合并计算」。
 
 ### 取消反记账

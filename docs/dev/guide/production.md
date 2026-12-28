@@ -109,6 +109,11 @@ sequenceDiagram
 
 没有批量规则时，各段净需求之和等于合并计算的净需求。修改算法时用这一点核对。
 
+## 撤销报工的联动
+
+- **成品检验**：末道工序的报工用 `mes_report.fqc_inspection_id` 关联检验单。撤销时检验单保留，数量累加到 `mes_inspection.revoked_qty`；可完工入库的数量按每张检验单扣除撤销数量后计算（`FqcCredit`），不要直接汇总送检数量。
+- **委外加工费**：撤销收回后，已转入产品的加工费超过剩余加工费时，`MesStockCosts.afterOutsourceRevoked` 冲减在库产品的成本和完工入库单的 `outsource_cost`；按标准成本完工的不处理。
+
 ## 质量管理
 
 ### 检验任务
