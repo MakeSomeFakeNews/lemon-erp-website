@@ -134,6 +134,7 @@ redis-cli -a 密码 del settings:all
 | 报工与成品检验单按数量对应 | [20261227_mes_report_inspection.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_report_inspection.sql) | [20261227_mes_report_inspection.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_report_inspection.sql) |
 | 重复送检的数量不放行，完工入库单记录退料已冲减的成本 | [20261227_mes_fqc_return.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261227_mes_fqc_return.sql) | [20261227_mes_fqc_return.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261227_mes_fqc_return.sql) |
 | 出货检验复检合格数量的来源（新表 `mes_oqc_recheck`） | [20261228_mes_oqc_recheck.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_mes_oqc_recheck.sql) | [20261228_mes_oqc_recheck.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_mes_oqc_recheck.sql) |
+| 出货检验不合格、但没有冻结的数量（检验单新字段 `unfrozen_qty`） | [20261228_mes_oqc_unfrozen.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_mes_oqc_unfrozen.sql) | [20261228_mes_oqc_unfrozen.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_mes_oqc_unfrozen.sql) |
 
 脚本都可以重复执行，新功能默认不启用，已有的工单、检验单、物料设置不变：
 
