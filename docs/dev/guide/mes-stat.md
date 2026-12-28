@@ -80,7 +80,7 @@ WHERE id = #{id} AND status IN ('RELEASED', 'STARTED')
 | 拦截 | `MesWoDocService.checkKit`：只有 `BLOCK` 时在后端拦截，累计完工（已完工 + 本次）超过齐套数量时抛 `mes.error.finishExceedsKitQty`；`WARN` 由前端确认，后端不拦截 |
 | 前端 | `WoDocForm.vue` 打开完工入库时调用 `getWoFinishCheck`（`api/mes/wo.js`），顶部 `a-alert` 显示可完工数量（超出时为 warning）；`BLOCK` 时把默认数量压到剩余齐套数量以内，提交前 `confirmKit`：`BLOCK` 提示后不提交，`WARN` 弹 `Modal.confirm` |
 
-默认 `WARN` 是为了不影响已有客户先入库、后补领料的流程。[倒冲](./production#倒冲)的用料完工时才扣（开发版），委外加工走采购订单的委外用料，都不在此校验。
+默认 `WARN` 是为了不影响已有客户先入库、后补领料的流程。[倒冲](./production#倒冲)的用料完工时才扣，委外加工走采购订单的委外用料，都不在此校验。
 
 ## 生产统计
 
@@ -91,7 +91,7 @@ WHERE id = #{id} AND status IN ('RELEASED', 'STARTED')
 | 接口 | `mes/controller/MesStatController`（`/mes/stat/*`） | 见下表 |
 | 查询条件 | `mes/dto/MesStatQuery` | `begin` / `end`（必填）、`operatorId`、`workCenterId`、`noWorkCenter`、`opName`、`productId`、`category`、`deptId`、`day`、`materialId`、`status`、`keyword`；穿透参数由前端按汇总行生成 |
 | 返回结构 | `mes/dto/MesStatViews` | `Summary<T>(rows, total, truncated)`、`ReportRow`、`ReportDetail`、`WoRow`、`OutputRow`、`UsageRow` |
-| 汇总维度 | `mes/model/MesStatDimension` | `OPERATOR`、`OPERATOR_OP`、`OPERATOR_DAY`、`WORK_CENTER`、`SHIFT`（工作中心 + 班次，开发版）、`OPERATION`、`PRODUCT`、`CATEGORY`、`DEPT`、`DAY`、`MONTH`、`WORK_ORDER`、`MATERIAL`、`WO_MATERIAL`；每张报表允许的维度在 `MesStatService` 的 `*_DIMS` 中，不允许时抛 `mes.error.statInvalidDimension` |
+| 汇总维度 | `mes/model/MesStatDimension` | `OPERATOR`、`OPERATOR_OP`、`OPERATOR_DAY`、`WORK_CENTER`、`SHIFT`（工作中心 + 班次）、`OPERATION`、`PRODUCT`、`CATEGORY`、`DEPT`、`DAY`、`MONTH`、`WORK_ORDER`、`MATERIAL`、`WO_MATERIAL`；每张报表允许的维度在 `MesStatService` 的 `*_DIMS` 中，不允许时抛 `mes.error.statInvalidDimension` |
 | 交期状态 | `mes/model/WoDueState` | `ON_TIME`、`LATE`、`OVERDUE`、`OPEN`、`CLOSED` |
 | Service | `MesStatService` | 校验日期、维度，补齐比率等派生指标 |
 | SQL | `resources/mapper/mes/MesStatMapper.xml` | 只读 JOIN wms、sys 的表 |

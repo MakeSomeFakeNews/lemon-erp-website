@@ -35,7 +35,7 @@ order: 16
 | 单据草稿 | `/scm/{salesOut,purchaseIn}/drafts/*` | `scm:salesOut:list` / `scm:purchaseIn:list`（且业务参数 `scm.tradeDoc.draft` 开启），审核 `scm:{kind}:post`、删除 `scm:{kind}:remove`（草稿删除，原来与新增共用 `:add`） |
 | 快速开单 | `/scm/customer/options`、`/wms/material/options`、`/wms/material/{id}/units`、`/scm/pricing/default`、`/scm/pricing/reference`、`/scm/promotion/preview`、`/wms/stock`、`/fin/account/options`、`/fin/account/scopes`、`/scm/supplier/carrier-options`（运费）、`POST /scm/salesOut`（业务参数 `scm.tradeDoc.draft` 开启时可 `POST /scm/salesOut/drafts` 存草稿，见[手机开单的保存、草稿与打印](#手机开单的保存、草稿与打印)）、`/system/biz-rule/values` | `scm:salesOut:add`，且业务参数 `scm.directDoc.enabled` 开启 |
 | 扫码作业 | 库存查询显示「下限 ~ 上限」，低于下限标红、高于上限标橙，分仓库预警显示低于 / 高于的仓库数，可只看低于下限（`lowStock`）或高于上限（`highStock`），预警由后端按物料的预警方式判断（见 [物料资料 · 库存上下限](./material#库存上下限)）；积压分析（`pkg-wms/overstock`，与 Web 端同一接口）；调拨验收（`pkg-wms/transfer`，列表按 `transitState=PENDING` 查未完结的在途调拨，`GET /wms/transfer/{id}/transit` 取未到的序列号，`POST /wms/transfer/{id}/receive` 提交，非序列号物料可登记差异，验收日期为当天；首页待办 `/wms/transfer` 经 `config/entries` 转到该页面，见 [在途调拨](./stock-cost#在途调拨)）。`/wms/*`（含经营历史 `/wms/stock/history`）、`/bi/jxc/overstock`（积压分析）、`/scm/purchaseIn`（扫码收货、快速入库；`scm.tradeDoc.draft` 开启时可存草稿 `/scm/purchaseIn/drafts`）、`/scm/supplier/options`（快速入库选供应商）、`/scm/delivery/*`、`/mes/wo/*` | `wms:stock:list`、`bi:jxc:overstock`（积压分析入口）、`scm:purchaseIn:add`（快速入库还要业务参数 `scm.directDoc.enabled` 开启）、`wms:transfer:add`（上架）、`wms:transfer:receive`（调拨验收）、`scm:delivery:pick`、`wms:check:edit`、`mes:wo:report` + `mes:wo:list` |
-| 设备与质量 | `/mes/equipment`、`/mes/maintenance/*`、`/mes/inspection/*`、`/qms/plan/match`、`/qms/ncr`；开发版另有我的任务 `/mes/dispatch/mine`、设备点检 `/mes/equipment-check/*`，见 [车间执行与质量任务](./production#小程序) | `mes:equipment:list`、`mes:maintain:list`、`mes:qc:list`、`qms:ncr:list`、`mes:dispatch:mine`、`mes:eqCheck:add` |
+| 设备与质量 | `/mes/equipment`、`/mes/maintenance/*`、`/mes/inspection/*`、`/qms/plan/match`、`/qms/ncr`；另有我的任务 `/mes/dispatch/mine`、设备点检 `/mes/equipment-check/*`，见 [车间执行与质量任务](./production#小程序) | `mes:equipment:list`、`mes:maintain:list`、`mes:qc:list`、`qms:ncr:list`、`mes:dispatch:mine`、`mes:eqCheck:add` |
 
 为小程序补充的后端能力：
 
@@ -76,7 +76,7 @@ lemon-mp
     ├── pkg-wms                 分包：库存、经营历史、积压分析 overstock/、快速开单、快速入库、商品速查、单据草稿、收货、调拨验收 transfer/、上架、拣货、盘点、报工（mobile.js / mobile.scss 扫码作业公共逻辑；
     │                           sale/ 快速开单的明细行 SaleRow.vue、运费 SaleFreight.vue、lines.js、gifts.js；purchase/ 快速入库；lookup/ 商品速查（voice.js 语音）；
     │                           draft/ 单据草稿；tradeSave.js 保存方式；print.js 打印 / 分享 PDF；components/ 搜索弹层、价格参考弹层）
-    ├── pkg-mes                 分包：设备、保养维修、质量检验、不合格品，开发版另有我的任务 task/、设备点检 check/
+    ├── pkg-mes                 分包：设备、保养维修、质量检验、不合格品、我的任务 task/、设备点检 check/
     ├── pkg-notice              分包：通知公告列表、详情（markdown.js 正文转 rich-text）
     ├── api/<区>.js              接口封装：auth、workflow、dashboard、message、notice、hr、pm、crm、wms、mes
     ├── config/entries          工作台入口登记：index.js 汇总，<区>.js 每个功能区一个文件

@@ -76,7 +76,7 @@ order: 1
 | `finance.ExchangeRateProvider` | 外币记账汇率 | fin（`FinCurrencyService`） |
 | `period.BizPeriodGuard` | 会计期间已结账时禁止新增 / 确认业务单据 | fin（`FinBizPeriodGuard`） |
 | `quality.SupplierQualityProvider` | 供应商来料合格率、索赔统计 | mes（`MesSupplierQualityProvider`） |
-| `quality.ShipmentInspection`（开发版） | 发货通知拣货、出库、取消时处理出货检验，见 [车间执行与质量任务](../guide/production#出货检验契约) | mes（`MesShipmentInspection`） |
+| `quality.ShipmentInspection` | 发货通知拣货、出库、取消时处理出货检验，见 [车间执行与质量任务](../guide/production#出货检验契约) | mes（`MesShipmentInspection`） |
 | `org.LaborCostProvider` | 生产岗位平均小时人工成本 | hr（`HrSalaryService`） |
 | `ai.AiAlertSource` | 经营预警的 AI 分析材料 | bi（`BiAlertAiSource`） |
 
