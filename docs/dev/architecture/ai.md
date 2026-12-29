@@ -320,6 +320,8 @@ Excel 导入（`components/ImportModal.vue`）上传的表头与模板不一致�
 
 **定时生成**（`AiReportJobs`，实现 `JobHandler`，首次启动时自动登记到「定时任务」，按租户逐个执行）：`ai.weeklyReport` 每周一 7:00 生成上周周报（`0 0 7 * * MON`），`ai.monthlyReport` 每月 1 日 7:30 生成上月月报（`0 30 7 1 * *`）。只对开启了智能报告的租户生成，已生成过的不重复；没有登录用户，以系统身份（全部权限、「全部数据」、用户 ID 为空）收集全部来源，按默认语言撰写，在定时任务线程中同步调用模型；成功后给有 `ai:report:list` 权限的用户发站内消息（提醒），消息本身不含数据。
 
+`ai_report.auto_slot` 为 1 时占用自动报告位置。唯一键包含 `tenant_id`、`period_type`、`period_start` 和 `auto_slot`。手工报告不占用该位置。写入失败状态时释放位置，超过 30 分钟仍在生成的自动任务可在后续调度时回收并重试。定时任务认领解决同一次调度的并发，报告唯一键处理同一期间被再次调度的情况。
+
 **查看权限**：手动生成的报告按生成人的权限取数，只有生成人能看（管理员也一样）；定时生成的报告包含全公司各板块数据，只有 `ai:report:list` 且数据权限为「全部数据」的用户能看，其他人列表中看不到、详情视为不存在。删除本人生成的或能看到的自动报告需要 `ai:report:generate`。
 
 接口：`GET /ai/report`（列表，不含正文和快照）、`GET /ai/report/sources`、`GET /ai/report/{id}`（含正文）、`GET /ai/report/{id}/snapshot`、`POST /ai/report`、`DELETE /ai/report/{id}`。

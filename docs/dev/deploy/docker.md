@@ -4,7 +4,7 @@ order: 4
 
 # Docker 部署
 
-本文使用 MySQL。使用 ERP 的 `dev` 分支新建 PostgreSQL 17 环境时，请先按[PostgreSQL 部署说明](./postgresql#docker-compose)生成脚本，再启动容器。
+本文使用 MySQL。新建 PostgreSQL 17 环境时，请先按[PostgreSQL 部署说明](./postgresql#docker-compose)生成脚本，再启动容器。
 
 柠檬ERP 仓库的 `docker/` 目录提供了完整的 Docker 部署文件：后端镜像、前端镜像（Nginx）、一键启动 MySQL + Redis + 后端 + 前端的 `docker-compose.yml`，以及构建、推送镜像的脚本。
 
@@ -58,13 +58,13 @@ docker compose logs -f backend      # 查看后端日志
 
 | 镜像 | 标签 |
 | --- | --- |
-| `ghcr.io/makesomefakenews/lemon-erp-backend` | 版本号（如 `1.3.1`）、`1.3`、`latest` |
+| `ghcr.io/makesomefakenews/lemon-erp-backend` | 版本号（如 `1.4.1`）、`1.4`、`latest` |
 | `ghcr.io/makesomefakenews/lemon-erp-web` | 同上 |
 
 从 Release 下载 `lemon-erp-docker-<版本>.zip`，其中只有 `docker/docker-compose.yml`、`docker/.env.example`、`sql/init.sql` 和升级脚本 `sql/upgrade`，`.env.example` 已填好镜像地址和版本：
 
 ```bash
-unzip lemon-erp-docker-1.3.1.zip && cd lemon-erp-docker-1.3.1/docker
+unzip lemon-erp-docker-1.4.1.zip && cd lemon-erp-docker-1.4.1/docker
 cp .env.example .env        # 修改其中的密码和 JWT_SECRET
 docker compose up -d
 ```
@@ -102,8 +102,8 @@ docker compose ps
 
 初次启动时，若控制台报依赖服务尚未健康，先查看数据库和后端日志，确认初始化是否仍在进行。待服务健康后再次执行 `docker compose up -d`。**请保留数据卷，避免执行 `docker compose down -v`。** 若出现乱码，请先区分终端日志、页面文字和库内数据，核对所用发布包版本及初始化日志。
 
-::: info 开发版调整
-ERP 的 `dev` 分支已调整 [#198](https://github.com/MakeSomeFakeNews/lemon-erp/issues/198) 涉及的健康检查。Compose 使用 TCP 和应用账号读取 `sys_user`，避免把仅提供本地 socket 的临时实例当成正式实例。MySQL 和后端首次启动分别预留 35 分钟、25 分钟，检查通过即可继续。实际耗时取决于设备和磁盘。v1.3.1 发布包仍使用原配置。
+::: info 健康检查
+v1.4.0 起已调整 [#198](https://github.com/MakeSomeFakeNews/lemon-erp/issues/198) 涉及的健康检查。Compose 使用 TCP 和应用账号读取 `sys_user`，避免把仅提供本地 socket 的临时实例当成正式实例。MySQL 和后端首次启动分别预留 35 分钟、25 分钟，检查通过即可继续。实际耗时取决于设备和磁盘。v1.4.1 发布包仍使用原配置。
 :::
 
 ## 配置（.env）
@@ -144,7 +144,7 @@ ERP 的 `dev` 分支已调整 [#198](https://github.com/MakeSomeFakeNews/lemon-e
 - 构建阶段使用 `eclipse-temurin:17-jdk` 和项目自带的 Gradle Wrapper 执行 `:lemon-admin:bootJar`，Gradle 依赖缓存在 BuildKit 缓存中，再次构建不会重新下载；
 - 运行阶段使用 `eclipse-temurin:17-jre`，安装了 `fonts-noto-cjk` 中文字体——单据打印由 JasperReports 生成 PDF，排版时需要中文字体测量文字宽度，见 [生产环境配置](./production#中文字体)；
 - 默认 `SPRING_PROFILES_ACTIVE=prod`、`TZ=Asia/Shanghai`，上传文件（头像、商品图片）和业务附件保存在 `/data/uploads`、`/data/attachments`（`docker-compose.yml` 中挂载为 `lemon-files` 卷）；在「系统管理 → [存储配置](/manual/system/storage)」中改用对象存储后，新文件保存到对象存储，切换前的旧文件仍在该卷中，迁移完成之前不要删除；
-- 后端镜像的健康检查访问 `GET /api/auth/config`，默认启动宽限期为 2 分钟。开发版 Compose 会覆盖该设置，见[群晖 NAS 首次启动](#群晖-nas-首次启动)。
+- 后端镜像的健康检查访问 `GET /api/auth/config`，默认启动宽限期为 2 分钟。项目提供的 Compose 会覆盖该设置，见[群晖 NAS 首次启动](#群晖-nas-首次启动)。
 
 ### 前端镜像
 
@@ -169,8 +169,8 @@ Docker 默认网络的地址在 172.16.0.0/12 范围内，属于后端默认信�
 
 ```bash
 ./docker/build.sh                                         # 构建 lemon-erp-backend:latest、lemon-erp-web:latest
-./docker/build.sh -t 1.3.1                                # 指定标签
-./docker/build.sh -p registry.example.com/lemon/lemon-erp -t 1.3.1 --push    # 构建并推送
+./docker/build.sh -t 1.4.1                                # 指定标签
+./docker/build.sh -p registry.example.com/lemon/lemon-erp -t 1.4.1 --push    # 构建并推送
 ./docker/build.sh --npm-registry https://registry.npmmirror.com             # 国内 npm 镜像
 ./docker/build.sh --platform linux/amd64                  # 在 Apple 芯片的电脑上构建 x86 服务器使用的镜像
 ```

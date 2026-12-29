@@ -25,6 +25,13 @@ order: 18.5
 | `scm_trade_doc.discount_amount` | 本单分摊的整单优惠（本位币，含税），优惠前合计 = 价税合计 + 本项；退货单为原单优惠分摊 |
 | `scm_trade_doc.discount_adjust` | 采购入库修改的订单优惠与按订单分摊之差（本位币，含税），0 为与订单一致，见[采购入库的订单优惠](#采购入库的订单优惠) |
 | `scm_trade_doc_item.gross_price` | 优惠前含税单价（本位币），为空同单价（`price` 仍是扣除分摊后的成交单价） |
+| `scm_order_item.return_share` / `return_share_status` | 不补货的退款已消耗的合同优惠（订单币）及核对状态。历史行未核对时阻止相关操作 |
+| `scm_order_item.pricing_base_qty` / `pricing_base_amount` / `pricing_base_doc_id` | 本行最近一次重新计价时已履约的数量、金额和单据边界 |
+| `scm_order_item.replenish_open_qty` / `replenish_open_amount` / `replenish_open_share` | 尚未补回的数量、合同金额和优惠。`replenish_qty` 是累计选择补货的数量，两者用途不同 |
+| `scm_order_item.close_adjust_base` | 关单的本位币含税差额 |
+| `scm_trade_doc_item.amount_fc` / `discount_share_fc` / `line_discount_fc` | 实际成交净额、实际整单优惠和行折扣的订单币金额 |
+| `scm_trade_draft.revision` / `order_discount_base` | 草稿版本和采购入库手工优惠的本位币金额 |
+| `scm_trade_draft_item.quoted_amount` / `quoted_discount_share` | 保存草稿时的行成交额和优惠，均为本位币 |
 | `scm_trade_doc_item.discount_share` | 本行分摊的整单优惠（本位币，含税） |
 | `scm_inquiry_supplier.whole_discount` | 询价单供应商的整单优惠承诺 |
 
@@ -43,7 +50,7 @@ issue #160。采购 / 销售订单、出入库直接开单（含草稿、小程�
 | 位置 | 记录 |
 | --- | --- |
 | 订单明细 | `orig_price`（折前单价，有行折扣时为它，否则仍为促销前的单价）、`discount_rate`、`discount_amount`，表头 `line_discount`；编辑时单价按原价录入、折扣按记录的折扣额（能由折扣率算出相同金额时按折扣率，`discountFields`） |
-| 出入库单明细 | 折前单价、折扣率，折扣额按本次数量占订单行数量的比例（`scm_trade_doc_item.orig_price` / `discount_rate` / `discount_amount`，表头 `line_discount`）；`gross_price`（价格记忆、价格参考、明细显示用）仍是行折扣后、整单优惠前的单价，所以价格记忆记的是成交价 |
+| 出入库单明细 | `TradeLineDiscounts` 按历史已执行和已退回的折扣净额分配剩余额度。订单币记入 `line_discount_fc`，本位币记入 `discount_amount`。全部退货时按余额冲平 |
 | 出入库草稿明细 | `scm_trade_draft_item.discount_rate` / `discount_amount`（录入值，填了折扣率时折扣额为空） |
 
 - 最低销售价按行折扣后（促销、整单优惠前）的单价比较；订单变更改了数量或单价的行，折扣额按原价重算（`ScmOrderChangeService`）。
@@ -57,7 +64,7 @@ issue #160。采购 / 销售订单、出入库直接开单（含草稿、小程�
 纯计算类，没有依赖：
 
 ```java
-// 按金额比例分摊：每行减少 round2(优惠 × 行金额 / 合计)，尾差放在金额最大的一行，
+// 按金额比例分摊：每行减少 round2(优惠 × 行金额 / 合计)，尾差优先调整金额最大的一行，受可调余额限制，
 // 结果合计精确等于 原合计 − 优惠；优惠为负或超过合计时抛 BizException
 List<BigDecimal> allocate(List<BigDecimal> amounts, BigDecimal discount)
 
@@ -75,20 +82,20 @@ void apply(List<ScmOrderItem> items, BigDecimal discount)
 
 分摊只用于内部计算（部分出入库、退货、毛利、采购成本），**整单优惠不改变价格体系**（issue #43）：
 
-- **明细显示优惠前**：订单、出入库单的明细、打印显示优惠前的单价和金额。订单行按 `OrderLineAmounts.grossPrice(item)` = (行金额 + 分摊额) / 数量；出入库明细在生成时记录 `gross_price`（本位币，外币按单据汇率折算）和本行分摊额 `discount_share`，前端 `components/scm/scm.js` 的 `grossPrice(i)`（优先取 `grossPrice`，否则按订单口径计算）/ `grossAmount(i)` = `amount + discountShare` 统一换算；
+- **明细显示优惠前**：订单、出入库单的明细、打印显示优惠前的单价和金额。订单改价取 `OrderLineAmounts.grossPrice(item)`，有未履约数量时按剩余优惠前金额计算，待补回部分先按原金额还原；出入库明细在生成时记录 `gross_price`（本位币，外币按单据汇率折算）和本行分摊额 `discount_share`，前端 `components/scm/scm.js` 的 `grossPrice(i)`（优先取 `grossPrice`，否则按订单口径计算）/ `grossAmount(i)` = `amount + discountShare` 统一换算；
 - **合计处扣减**：出入库单记录本单分摊的优惠 `scm_trade_doc.discount_amount`（= 各行 `discount_share` 之和），详情 / 打印为「优惠前合计 − 整单优惠 = 优惠后合计」；订单为 `totalAmount + wholeDiscount` − `wholeDiscount`。打印模板的合计取优惠前合计（`print.name.grossTotal` / `discountedTotal`）；
-- **退货**：按扣除优惠后的成交价退款（`returned` 本来就按 `qty × price`），退货单的 `discount_share` 为 `OrderLineAmounts.returnShare(item, qty, amount)` = 按优惠前单价计的金额 − 实际退货金额（不小于 0），即退回的那部分原单优惠，详情显示「原单优惠分摊」「退款金额」；
+- **退货**按正式单据的剩余成交余额计算。合同优惠用 `done_share − return_share` 与剩余可退数量分摊，实际退回的优惠按历史交易核算。详情分别显示「原单优惠分摊」和「退款金额」。
 - **价格记忆、价格参考、供货价格**：`ScmPriceMemoryService` 登记 `COALESCE(gross_price, price)`；`ScmPricingMapper` 的销售 / 进货历史取 `COALESCE(i.gross_price, i.price)` 和 `amount + discount_share`，进货数量的均价同口径；`ScmSupplierPriceMapper` 的采购历史同样取优惠前单价。客户下次开单不会带出分摊后的零碎单价；
 - **促销、返利抵扣**仍直接改变单价（成交价），按改变后的价格记忆；订单详情只在 `origPrice` 与优惠前单价不同时（有促销、返利）显示划线原价；
-- **引用订单开单**：`TradeDocItems.vue` 的明细按 `grossPrice` 显示，合计 = Σ `qty × grossPrice`，另按成交价估算 `netAmount`，差额显示为「订单优惠」/「原单优惠分摊」（界面名称是「订单优惠」，不叫「分摊」，以免让人以为单价被改了；退货保留「原单优惠分摊」，与打印模板的字段名一致，改名会影响已上传的 JRXML），金额以后端保存结果为准。详情（`TradeDocDetail.vue`）中引用订单的单据叫「订单优惠」，直接开单的叫「整单优惠」。小程序订单详情（`pkg-crm/order/detail.vue`）同口径。
+- **引用订单开单**时，`TradeDocItems.vue` 按明细顺序请求预览，展示优惠前单价、各行报价和优惠合计。即使总价不变也要保留各行的金额，供提交时逐行核对。
 
 ### 采购入库的订单优惠
 
 issue #68：明细单价始终是订单 / 供应商送货单上的优惠前单价，不改单价；订单优惠作为整单减少应付，存货成本按各行金额比例冲减。引用订单的采购入库可以按供应商实际给的优惠修改本单的订单优惠：
 
-- 表单合计区默认带出本次按订单计算的优惠（最后一批为订单剩余的优惠），可修改（`TradeDocRequest.orderDiscount`，含税、订单币种，不能为负（`scm.error.orderDiscountNegative`）、不能超过本单优惠前价税合计（`scm.error.orderDiscountExceedsTotal`，上限按含税合计，与订单整单优惠的口径一致）；为空按订单），修改后前端提示与订单不一致并提供「恢复按订单」；
-- 后端 `ScmTradeDocService.applyOrderDiscount` 按各行优惠前金额比例重新分摊（`WholeDiscounts.allocate`，尾差在金额最大的一行），改写本单各行金额、税额、分摊额，应付、实时库存成本、月末成本核算、入库凭证都按修改后的金额；差额记入 `scm_trade_doc.discount_adjust`，详情显示「已修改，比按订单分摊多 / 少 ¥x」；
-- **不回写订单**：订单的已入库金额、已消耗分摊额、关闭尾差仍按订单计算（否则后面几批会把差额补回来），代价是之后引用该订单的退货按订单成交价退款；
+- `TradeDocRequest.orderDiscount` 为含税、本位币金额。只有 `purchaseIn` 引用订单时可传。省略或传 `null` 表示按订单分摊，0 表示本次不优惠。范围为 0 到本次优惠前合计。
+- `ScmTradeDocService.quote` 先按订单报价，再把本位币手工优惠整单除以汇率、舍入到分并限制在订单币合计内。全免时取完整订单币合计。`WholeDiscounts.allocate` 在两币种下分别分摊。旧草稿只有 `order_discount` 时按订单汇率换算。
+- 合同消耗额与实际成交额分别记账。手工优惠改变本次实际应付、入库成本及可退金额，后续批次不把这次让利补扣回去。
 - 无订单的小额采购用直接开单的整单优惠，直接开单传 `orderDiscount` 会被拒绝（`scm.error.orderDiscountNeedsOrder`）；只有采购入库可以修改（`scm.error.orderDiscountOnlyPurchaseIn`），销售出库的优惠由销售订单（审批）确定，出库时改会绕过审批，退货按原单计算。
 
 升级脚本 `20261110_trade_discount_freight.sql` 按订单明细的分摊额回填已有出入库明细的 `gross_price`、`discount_share` 和单据的 `discount_amount`，并对含整单优惠的往来单位 × 物料重算价格记忆。
@@ -99,27 +106,42 @@ issue #68：明细单价始终是订单 / 供应商送货单上的优惠前单�
 
 ## 分批出入库与退货：`OrderLineAmounts`
 
-出入库单（`ScmTradeDocService.create`）在回写订单数量后重新读取订单行，按下面的规则计算本行金额（订单币种），再用 `ScmOrderItemMapper.addAmounts` 原子累加 `done_amount` / `return_amount` / `done_share`：
+### 预览、保存与提交
 
-| 方法 | 规则 |
+`POST /scm/{kind}/preview` 供引用订单的采购入库、采购退货、销售出库和销售退货使用。需具备 `scm:{kind}:add` 或 `scm:{kind}:post` 权限。`kind` 依次为 `purchaseIn`、`purchaseReturn`、`salesOut`、`salesReturn`。例如一行订单分两个批次出库，请求 `POST /scm/salesOut/preview` 的 JSON 如下。
+
+```json
+{
+  "orderId": 101,
+  "items": [
+    { "orderItemId": 201, "qty": 2 },
+    { "orderItemId": 201, "qty": 3 }
+  ]
+}
+```
+
+- `TradePreviewRequest` 接受 1 至 500 行。`qty` 最多 4 位小数，预览时未填数量只回显价格。退货同步传 `replenish`，采购入库手工优惠传 `orderDiscount`。同一订单行拆行后依次扣减余额，不可将每一行都按起始余额计算。
+- 响应 `data` 是与请求同序的 `Quote` 列表。`amount`、`discountShare`、`lineDiscount` 是本位币成交额、整单优惠和行折扣，带 `Fc` 的对应字段为订单币。另有 `price`、`grossPrice`、`defaultDiscountShare`、`currency`、`exchangeRate` 及 `taxAmount`。预览不占用履约余额。
+- 提交 `TradeDocRequest` 时把各行 `amount` 按原顺序作为 `quotedLineAmounts`，合计作为 `quotedAmount`。修改数量、行顺序、优惠或补货选择后重新预览。后端按最新余额核对总额、行数和逐行金额。总额相等也不能交换两行报价。保存草稿与审核的版本约束见[草稿与审核](../architecture/integration#草稿与审核)。
+
+### 履约、退货和补回
+
+| 场景 | 核算依据 |
 | --- | --- |
-| `outbound(item, qty)` | 本次数量不少于未完成数量（完成该行的一批）时取 `amount − done_amount`，超发部分按单价另加；其他批次按 `qty × price`。累计金额精确等于行金额 |
-| `returned(item, qty)` | 按 `qty × price`，不超过剩余的已出入库净额；退回全部实际完成数量时取剩余净额 |
-| `outboundShare(item, qty)` | 本次消耗的分摊额：剩余分摊额 × 本次数量 / 未完成数量，完成一批取剩余 |
-| `replenishShare(item, qty)` | 补发 / 补收的退货退回已消耗的分摊额（负数）；退款的退货不退回（优惠已经实现） |
-| `grossPrice(item)` | 优惠前单价 (行金额 + 分摊额) / 数量，没有分摊时即单价 |
-| `returnShare(item, qty, amount)` | 退货单本行显示的原单优惠分摊：`qty × grossPrice − amount`，不小于 0 |
+| 普通履约 | `OrderLineAmounts.outbound` 按本次数量和单价计算，部分履约限制在可分摊区间内，合同内最后一批结清剩余额度。允许超量的部分另按单价计价 |
+| 退货 | `returned` 和 `returnShare` 按订单行剩余可退数量分配合同金额和合同优惠。`TradeReturnBalance` 根据正式单据取得实际可退余额。不能用当前单价或四位显示价格倒推 |
+| 只退款 | 累加 `return_amount`、`return_share`，不把已经履约的优惠再分配给后续出入库 |
+| 退后补收或补发 | 从已执行数量及金额、优惠中冲回并增加 `replenish_open_*`。下一次履约先补回冲减的原金额及优惠，再处理普通部分。旧库待补金额为空时按剩余合同推算，见[升级核对](../deploy/upgrade#业务一致性升级) |
+| 旧记录和外币 | 原币行金额缺失时，按单据原币合计及各行本位币金额分摊。逐次扣减两币种的成交额、优惠、行折扣和相同税率的税额，最后一笔取余额。汇率或税率变化时按本次规则折算或计税 |
 
-补发的退货扣减 `done_amount`，补发的最后一批又按 `outbound` 取回差额；退款的退货记 `return_amount`，不影响补完时的尾差。这套规则对所有订单都生效（不只是有整单优惠的），因为促销、返利分摊同样会让行金额不等于 数量 × 单价。
-
-出入库、关闭、订单变更生效都先用 `ScmOrderMapper.selectStatusForUpdate` 锁定订单行，同一订单上串行执行，保证读到的已出入库数量、金额是最终值。外币订单按原币计算，再按订单汇率折算本位币生成应收应付。
+并发过账、变更生效和关单都要在订单锁内重新读取履约明细。扩展导入、扫码或移动端入口时，复用报价与过账服务，不要把预览响应作为可以直接入账的余额。
 
 ## 订单变更：重新分摊
 
 `ScmOrderChangeService` 按 `OrderLineAmounts.reallocate(lines, discount)` 计算变更后的每一行：
 
-- 已出入库部分（数量、`done_amount`、`consumedShare`）不变，未出入库部分 = 未出入库数量 × **优惠前单价**（`grossPrice(item)` = (行金额 + 分摊额) / 数量）；变更单的单价也按优惠前单价录入和保存（`oldPrice` 存 `grossPrice`）；
-- 没有影响金额的变更（只改交期）或已出完且没改的行用 `ChangeLine.kept` 保持原金额、原分摊额；
+- 变更按行判断。只改交期或其他行，原行保留待补余额。修改本行数量或单价时，以已执行数量、金额为基准，待补部分并入未履约数量重新计价。
+- 只调整整单优惠时，先扣除已履约成交额与已消耗的优惠，再分摊未履约部分。曾改价的行不能用新旧成交额的混合均价重算历史。
 - 剩余的优惠 = 新的整单优惠 − 已消耗的分摊额 − 不变行的分摊额，用 `WholeDiscounts.allocate` 按未出入库部分的金额比例分摊；剩余优惠小于 0 时抛 `scm.error.wholeDiscountBelowDone`，超过未出入库部分金额时抛 `scm.error.wholeDiscountExceedsOpen`；
 - 提交时试算，审批通过**生效时按届时的出入库情况重新计算**（审批期间可能又有出入库）。
 
@@ -131,10 +153,10 @@ issue #68：明细单价始终是订单 / 供应商送货单上的优惠前单�
 
 `ScmOrderService.close` 锁定订单、改为已关闭后调用 `closeAdjuster.adjust(order)`（`Propagation.MANDATORY`，与关闭同一事务）：
 
-1. 逐行 `OrderLineAmounts.closeAdjust(item, repriced)`：只处理 0 < 已出入库数量 < 订单数量 的行。应得金额 = round2(行金额 × 已出入库数量 / 订单数量)；生效过变更（`version > 1`）的订单为 行金额 − round2(未出入库数量 × 单价)（已出入库部分不受改价影响）。差额 = 应得 − `done_amount`；
-2. 差额写入 `close_adjust`、`close_adjust_net` 并计入 `done_amount`（`ScmOrderItemMapper.addCloseAdjust`），之后的退货按调整后的金额退回；订单合计写入 `scm_order.close_adjust`；
-3. 采购订单：差额的不含税本位币金额按 `ScmTradeDocItemMapper.selectLastWmsDocs` 找到该行最近一张采购入库的仓库单据，`StockCostService.addCost(IN, docId, 物料 → 金额)` 追加到实时库存成本；
-4. 有差额时发布 `OrderCloseAdjustedEvent`（同事务）。
+1. 按行核对履约金额。普通部分履约按合同内执行比例结算。重新计价的行保留基准数量和金额，只对变更后的剩余合同计算实际履约比例。不能只看整单版本号，已退款的部分不再计价。
+2. 同时核对合同余额、实际过账余额、订单币和本位币及税额。分别记录原币 `close_adjust`、本位币 `close_adjust_base` 和不含税调整 `close_adjust_net`。例如全免入库不能再冲出负的采购成本。
+3. 采购调整通过 `ScmTradeDocItemMapper.selectWmsDocs` 找入库单。冲减优先使用较新的入库金额，单笔最低为零，未冲完的金额再向前分配。
+4. 合计原币、本位币或税额有差异时，在同一事务中发布 `OrderCloseAdjustedEvent`。
 
 fin 的 `FinBillService.onOrderCloseAdjusted` 生成应收 / 应付单，来源 `BillSource.ORDER_ADJUST`（字典 `fin_bill_source`「订单尾差调整」），正数蓝字、负数红字，日期为关闭当天（`periodGuard.checkOpen`，期间已结账时关闭失败），到期日按往来单位账期，外币订单带币种、汇率和原币金额。凭证：应收 借 应收账款 / 贷 主营业务收入（按物料分类）、销项税额；应付 借 存货（按物料分类，取 `close_adjust_net`）、进项税额 / 贷 应付账款。月末成本核算通过 `FinCostSourceMapper.selectPurchaseAdjusts` 把采购尾差计入调整单日期所在期间的采购金额（不影响数量），总账存货与成本核算一致。
 

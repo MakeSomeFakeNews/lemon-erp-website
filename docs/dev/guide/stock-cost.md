@@ -44,7 +44,7 @@ MovingAverage.Result r = MovingAverage.apply(state, qty, specifiedUnitCost, refC
 
 1. 过滤供应商寄售仓（`unvaluedWarehouses`，`WarehouseType.CONSIGN_IN`）的变动，返回 `Priced.NONE`；
 2. 按物料 ID 升序（`TreeSet`）对 `wms_material_cost` 加行锁（`WmsMaterialCostMapper.selectForUpdate`，`SELECT ... FOR UPDATE` 写在 XML 中）。还没有成本记录的物料先初始化：数量 = 当前计价库存合计（`selectValuedQty`，所以必须在库存变动之前），单价 = 参考成本价；并发初始化遇到 `DuplicateKeyException` 后重新加锁读取；
-3. 逐条计价：`TRANSFER`（含在途调拨的调出、验收、退回）不改变状态，按均价记金额；在途调拨验收、退回、让步接收的行由调用方传入调出时的成本单价（`StockChange.unitCost`），调出、调入金额相抵；`IN` / `OUT` 用 `StockChange.unitCost()`；`CHECK` 盘盈用填写的成本价、盘亏按均价；
+3. `TRANSFER` 流水不改变全公司的计价数量。调出先按同一物料的本次总量定金额，再按累计数量分给明细。验收、退回和让步接收按调出金额及剩余在途成本分摊。
 4. 写回有变化的物料（`updateCost`），并把成本单价、金额连同业务单价、往来单位写入流水。
 
 固定的加锁顺序避免了两张单据交叉锁物料造成死锁；成本记录与库存在同一事务中更新，单据失败时一起回滚。
@@ -64,13 +64,13 @@ StockChange.of(warehouseId, locationId, materialId, batchNo, qty, serials)
 | --- | --- | --- |
 | 采购入库 / 退货 | 行不含税金额（本位币，含促销、返利、整单优惠分摊）/ 数量，同时作为业务单价；采购入库填写了运费且计入存货成本时加上本行分摊的运费（`freight_share`，计入当期费用时为 0，见[业务联动 - 运费](../architecture/integration#运费)）；退货按退货单价冲减（运费不退）。审核时为小规模纳税人的（`scm_trade_doc.tax_in_cost`）按含税金额：入库 =（行价税合计 + 分摊运费）/ 数量，退货按含税单价，见 [企业信息与税务开发](./company#纳税人类型) | scm `ScmStockCosts.enrich` |
 | 销售出库 | 当前均价（`unitCost` 为空），业务单价为不含税售价 | `ScmStockCosts.enrich` |
-| 销售退货 | 该订单原销售出库的实际成本（`StockCostService.docUnitCosts`），没有时按均价 | `ScmStockCosts.originalOutCosts` |
+| 销售退货 | 按订单、物料归集原销售出库数量和实际金额，扣除历次已退。多行顺序扣减，退清取余额 | `ScmStockCosts.returnCosts`、`takeCost` |
 | 其他入库 | 表单填写的成本价（4 位小数）；有 `wms:stock:cost` 时前端默认 `GET /wms/stock/unit-cost` 返回的均价，没有时不带出、为空按确认时的均价；保存成本为 0 的行前二次确认 | `StockDocForm.vue` |
 | 期初入库 | 导入行的 `costPrice`，为空取参考成本价 | `WmsOpeningStockService` |
 | 盘点 | 盘盈 `wms_check_item.cost_price`（空则确认时的均价；前端输入 4 位小数，有 `wms:stock:cost` 时以均价作为输入提示），盘亏均价 | `WmsCheckService` |
 | 组装 / 拆卸 | 组装：成套件 = 子件出库成本合计（`docAmount`）/ 数量；拆卸：成套件出库成本按 子件数量 × 均价 的权重 `allocate` 到子件 | `WmsAssemblyService` |
-| 在途调拨验收 / 退回 / 让步接收 | 调出流水的成本单价（`StockCostService.transferOutCosts(docId, materialIds)`，取该调拨单的负数流水），没有时按均价。在途期间计价数量不变，按调出时的单价验收使调出、调入金额相抵，按流水汇总的库存金额不会与物料实时成本偏离。调出成本价、调拨价和调拨费用在确认（调出）时生成，验收时调入流水的业务单价取调拨价，不再生成费用；确认损耗先退回调出仓，再生成报废出库单按调出成本出库。见下文[在途调拨](#在途调拨) | `WmsTransferTransitService` |
-| 冲销 | 原单各物料的实际成本单价反向（`StockDocRules.reverseChanges(..., costs)`）；调拨冲销不按原单成本，两边统一按均价（金额相抵）；调拨单的调出成本价、调拨价、金额随红字单据反向，调拨费用生成红字的费用支出单 / 承运商应付单（见下文[调拨费用](#调拨费用)） | `StockDocReverser` |
+| 在途调拨验收 / 退回 / 让步接收 | 按调出流水金额分摊，按物料和批次结清在途余额，不按验收当天的新均价重算 | `WmsTransferTransitService` |
+| 冲销 | 按原单逐条流水的实际金额反向，调拨也按原金额冲回，已解除的来料待报废冻结同步恢复 | `StockDocReverser`、`StockCostService.withOriginalAmounts` |
 | 生产领料 / 补料、其他出库、各类领用 | 当前均价 | — |
 | 生产退料 | 该工单该物料的领料（含补料）平均成本 | `MesStockCosts.returnUnitCosts` |
 | 完工入库 | 见下节 | `MesStockCosts.finishCost` |
@@ -79,6 +79,8 @@ StockChange.of(warehouseId, locationId, materialId, batchNo, qty, serials)
 | 委外件收货 / 退货 | 采购入库先按加工费（不含税单价）计价；mes 监听 `TradeDocConfirmedEvent`，在同一事务中按 核销数量 × 发料平均成本 调用 `StockCostService.addCost` 追加（退货为负）。委外用料只为物料属性为委外的明细自动生成；自制件偶尔委外时由用户在订单详情「委外加工明细」中选择明细（`GET /mes/outsource/{orderId}/candidates` 列出有默认 BOM、未生成用料、未收货的明细，`POST /mes/outsource/{orderId}/lines` 即 `MesOutsourceService.addLines` 按默认 BOM 生成），之后发料、核销、成本相同 | `MesOutsourceService.onTradeDocConfirmed` |
 
 `StockCostService.addCost(kind, docId, extra)` 给已确认单据追加成本：更新物料的金额和单价（数量不变）、按数量把追加额分摊到该单据该物料的流水（最后一条取尾差）、回写明细的成本单价；物料已没有计价数量时不追加，库存金额不会被减成负数，返回实际追加额。
+
+采购关单发生负调整时，每笔入库最多冲减至零，剩余调整向更早的入库分摊。销售退货以已过账的原币种交易和仓库实际成本分别核算，不能拿退款金额作为入库成本。普通出库和拆卸分摊同样要限制每项金额不超过余额，避免最后一项因前面逐笔舍入变成负数。
 
 ## 生产成本口径
 
@@ -133,8 +135,15 @@ issue #124。代码在 `WmsTransferTransitService`（wms），接口在 `WmsTran
 ### 验收规则
 
 - 验收 + 差异（多发除外）不能超过未到量（`wms.error.receiveExceedsRemaining`）；多发在实发之外，不占用未到量；验收时不能选「在途丢失」（`wms.error.lostOnlyForRemaining`）；
-- **批次 / 序列号**：验收入库按调出时的批次（明细的 `batch_no`）进入调入库位；序列号从本行未到的序列号中选（调出的序列号去掉已验收的和登记差异的，多发除外，保持调出顺序），不填时按调出顺序带出，填写的须个数一致、不重复（`wms.error.serialNotInTransit`）；多发的序列号不能是本调拨单上的（`wms.error.overSerialInDoc`）；
+- 普通验收从明细的剩余序列号池取号。显式选号时数量和实物一致，不填时按调出顺序取号。序列号物料的数量必须为整数。
+- `OVER` 在实发之外。`diffQty` 必须为正，`diffSerialNos` 可只列已知号码。按同一调拨单、物料核对实发及已登记的多发号，比较遵循库存序列号列的规则。MySQL 每行规范化后含分隔符最多 65,535 个 UTF-8 字节。
 - 操作日期为空取当天，不能早于调拨单的 `biz_date`（`wms.error.receiveDateBeforeTransferDate`）；验收、退回、让步接收按调拨做结账校验（`periodGuard.checkOpen`，只影响总账），确认损耗影响存货成本，按出库做存货结账校验（`checkStockOpen`）。
+
+#### 继续登记多发
+
+`TransferTransitPanel.vue` 仅选出未到量为零且有待处理多发差异的序列号明细。仍调用原验收接口，传非空 `lines`，每行 `qty=0`、`diffType=OVER`，只传本次新增数量和已知号码。省略 `lines` 会走兼容的全部验收逻辑。登记不增加库存。部分处理后保留剩余已知号，确认补调草稿时才要求序列号齐全。
+
+收货和差异处理按单据及明细主键顺序加锁，再检查最新可处理量。冲突时整个事务回滚。保存事件保留调拨单 ID，详情只刷新当前单据，经营历史和库存查询分别刷新可见数据。库存合计使用该次列表请求的筛选条件，旧响应不能覆盖新列表的合计。
 
 ### 差异处理
 
@@ -152,9 +161,10 @@ issue #124。代码在 `WmsTransferTransitService`（wms），接口在 `WmsTran
 
 ### 成本、日期与报表
 
-- 在途期间仍属本公司存货（实时成本的计价数量不变）；验收、退回、让步接收的调拨流水按调出时的成本单价计价（`StockCostService.transferOutCosts`），调出、调入金额相抵，业务单价为调拨价；调出成本价、调拨价和调拨费用在确认（调出）时生成，验收不再生成费用；
+- 在途期间计价数量不变。`wms_stock_flow.cost_rounding` 记录调拨的舍入差，`StockCostService.carryRounding` 处理同仓后续调出，数量归零后重新累计。验收、退回、损耗按累计处理数量分摊，最后一批结清同物料、批次的余额。
 - 按仓库统计的收发存（`WmsInOutMapper`）、经营历史（`WmsStockFlowMapper.historyDate`）、库龄（`FinStockAgeMapper`）、经营分析（`FinAnalysisMapper`）、BI 库存金额与进销存报表（`BiJxcMapper`、`BiInsightMapper`）的流水日期取 `COALESCE(f.biz_date, 单据业务日期)`：分批验收按各张验收单的验收日期分别统计；
-- 调拨汇总（`TransferSummaryRow`）的调出数量、成本金额、调拨金额扣除退回和损耗，另列在途数量 `transitQty`、退回 / 损耗 `backQty`；
+- `TransferSummaryRow` 将退回、损耗从调出数量及金额扣除，另列 `transitQty` 和 `backQty`。跨仓按退回调出仓的实际流水。同仓跨库位按 `wms_transfer_diff.back_cost`，正常验收及让步接收不冲减。差价调拨按成本结算的行取实际退回成本，其他行按调拨金额比例冲回。
+- 旧差异缺 `back_cost` 时按原成本单价逐笔舍入。缺少差异明细时同价按明细金额比例估算，差价按原调出成本单价估算。历史已超额冲回的流水不重写，不能把某批多冲的金额转给其他批次。
 - 首页待办（`WmsTodoProvider`）：在途调拨待验收（`TRANSIT`、`PARTIAL`，`wms:transfer:receive`，链接 `/wms/transfer?transitState=PENDING`）、超过预计到达日期（`wms:transfer:list`，`?transitState=OVERDUE`）、调拨差异待处理（`EXCEPTION`，`wms:transfer:resolve`，`?status=EXCEPTION`）；小程序按 `config/entries` 把 `/wms/transfer` 转到调拨验收页面；
 - 数据大屏「在途调拨」统计未完结的在途调拨（`BiScreenMapper`）。
 
@@ -220,6 +230,8 @@ issue #104。代码在 `TransferTermsService`（wms），财务部分在 `FinTra
 
 进销存报表（bi 模块 `BiJxcMapper.xml`）：`flowCost` 片段按 `wms_doc_id` 关联库存流水，汇总单据各物料的成本金额与数量；`saleUnitCost` = `COALESCE(实时出库成本单价, 当月核算单价, 参考成本价)`。资产状况、商品分析的库存金额用 `latestCost`（实时均价 → 最近一期核算单价 → 参考成本价）。详见 [进销存报表开发](./jxc-report)。
 
+库存明细金额由实际结存按累计数量分摊。检验新查询时，对同一仓库、物料和筛选条件比对明细合计、按物料汇总、全部页合计和经营历史余额。全部仓库的经营历史排除调拨，指定仓库才有调拨流水，跨日在途须按操作日期核对。
+
 ## 近似成本与升级
 
 升级前的流水没有实时计价。升级脚本按以下方式回填并标记 `cost_estimated = 1`：采购入库 / 退货取单据不含税单价，其他流水取所在月份及之前最近一期的成本核算单价，没有时取参考成本价。物料的实时成本按当前库存 × 最近一期核算单价初始化，历史完工入库的流水成本回填为材料成本（工费为 0，`cost_basis` 为空）。前端在这些行的成本价前显示「近似」标签；经营历史的期初含这类流水时返回 `openingEstimated`。工单详情的「领料 / 完工记录」（`WoDocsTab.vue`）中，`cost_basis` 为空但 `material_cost` 不为空的完工入库显示料工费合计和橙色「近似」标签（`mes.wo.cost.estimated` / `estimatedTip`），不再显示「-」。
@@ -235,7 +247,7 @@ issue #104。代码在 `TransferTermsService`（wms），财务部分在 `FinTra
 | 结果 | `wms_material_cost`、流水的 `cost_price` / `cost_amount` | `fin_material_cost`、成本结转凭证 |
 | 用途 | 库存金额、经营历史、进销存报表毛利 | 财务报表、毛利分析、存货科目 |
 
-月末成本结转凭证中，项目领料（`biz_type = 'PROJECT'` 的出库单，来源单号为项目编号）借记合同履约成本时按项目辅助核算：`FinCostSourceMapper.selectProjectMovements` 按 物料 × 项目 汇总领用数量（出库单 `source_no` 关联 `pm_project.code`），`CostVoucherWriter.splitByProject` 按「数量 × 本期单价」拆分，对应不到项目的部分不带项目，数量全部对应到项目时舍入尾差计入最后一个项目，每个项目一条借方分录（`VoucherLine.withProject`），与项目月结按项目贷记合同履约成本的口径一致。
+项目领料按项目辅助核算，借记合同履约成本。按量分摊时用累计金额差，逐笔计价时取各项目的实际金额。凭证分摊结果同时用于回写项目费用，详见[月末成本、期间控制与项目月结](./cost-closing)。
 
 两者互不读取对方的结果：月末核算按流水数量和单据金额重新计价，不使用流水上的成本价。口径差异（月末一次加权的出库单价要到月末才确定、没有报工工时的工序、关闭工单的处理等）会导致金额不一致，账面以月末核算为准。
 

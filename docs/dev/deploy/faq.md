@@ -127,7 +127,7 @@ Nginx 默认请求体上限为 1MB，设置 `client_max_body_size 105m;`（不�
 
 ### 定时任务在每个实例上都执行了一次
 
-多实例部署时只在一个实例上开启调度（`LEMON_JOB_ENABLED=true`），其他实例设为 `false`。
+先比对各实例的任务键、计划时间、数据库、服务版本和时区，再区分日志中的 `SCHEDULE` 与 `MANUAL`。新版定时触发在共享数据库按计划时刻认领，手工执行与不同计划时刻仍可能分别启动。修改任务后等待其他实例同步配置。需要集中调度时，只在指定节点保留 `LEMON_JOB_ENABLED=true`。详见[定时任务](../architecture/job)。
 
 ### 修改了 lemon.bi.etl-cron 没有生效
 

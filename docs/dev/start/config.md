@@ -129,7 +129,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar lemon-erp.jar
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `lemon.job.enabled` | `true` | 是否自动调度定时任务（「系统监控 → 定时任务」）。设为 `false` 时不自动执行，仍可在页面上手动执行。多实例部署时只在一个实例上开启，见 [定时任务](../architecture/job) |
+| `lemon.job.enabled` | `true` | 是否开启本机自动调度。关闭后仍可手工执行。共享数据库的实例按计划触发时间认领任务，见[定时任务](../architecture/job) |
 
 ### lemon.bi：商务智能
 

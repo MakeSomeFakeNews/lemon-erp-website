@@ -32,6 +32,10 @@ public interface CacheService {
 
 值使用 Spring 管理的 `ObjectMapper` 序列化，`get` 时按传入的类型反序列化。缓存的对象建议使用 record 或简单的 POJO，集合可以用数组类型读取（如 `cache.get(key, SysDictData[].class)`）。
 
+### 带持有者的租约
+
+`CacheService.acquireLease(key, owner, ttl)` 原子获取租约，`renewLease` 只续期同一持有者的租约，`releaseLease` 也必须匹配持有者。实现新缓存后端时，比较与续期或删除要作为一个原子操作。可用「A 的租约到期、B 已接管、A 迟到释放」验证 B 的租约不会被误删。多实例下用共享 Redis，详见[账套初始化](./tenant#账套初始化)。
+
 ## 已有缓存
 
 | 前缀 | 名称 | 内容 | 过期 | 定义位置 |
@@ -47,7 +51,7 @@ public interface CacheService {
 | `storage:configs` | 存储配置 | 全部[对象存储配置](./file#存储配置)（SecretKey 为密文） | 12 小时，修改时清理（立即一次、事务提交后再一次） | `SysStorageConfigService.CACHE_KEY` |
 | `im:token:` | 第三方集成令牌 | 钉钉、企业微信、飞书应用的 access_token，key 为 `im:token:{租户ID}:{平台}` | 平台返回的有效期减 5 分钟，保存集成配置时清理 | `ImHttp.TOKEN_KEY` |
 | `im:state:` | 第三方授权 | 授权登录 / 绑定的 `State`（租户、平台、用途、用户、登录后进入的页面），key 为 `im:state:{随机数}` | 10 分钟，回调时删除（一次有效） | `SysImAuthService.STATE_KEY` |
-| `tenant:reset:` | 账套初始化 | 正在执行[账套初始化](./tenant#账套初始化)的租户，key 为 `tenant:reset:{租户ID}`，存在期间拒绝本租户登录 | 1 小时，结束时删除 | `TenantResetGuard.KEY` |
+| `tenant:reset:` | 账套初始化 | 本租户执行清理期间拒绝登录，持有者标识用于校验、续期与释放 | 1 小时，每 10 分钟续期 | `TenantResetGuard.KEY` |
 | `mp:token` | 小程序接口令牌 | 微信小程序的 access_token（发送订阅消息用），所有租户共用一个 | 微信返回的有效期减 5 分钟，令牌失效时重新获取 | `WeChatMiniClient.TOKEN_KEY` |
 | `mp:session:` | 小程序登录会话 | 微信小程序登录过程中暂存的 openid，key 为 `mp:session:{随机数}` | 10 分钟，选择租户或绑定成功后删除 | `SysMiniappAuthService.SESSION_KEY` |
 

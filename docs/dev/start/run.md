@@ -27,7 +27,7 @@ mysql -uroot -p lemon_erp < sql/init.sql
 `sql/init.sql` 是唯一的建表与初始数据脚本，包含全部业务表、菜单与按钮权限、字典、内置角色、内置流程模型（未发布）、默认账号和示例基础资料。
 
 ::: danger 注意
-`init.sql` 开头会 `DROP TABLE IF EXISTS` 删除全部业务表后重建，**不要在已有数据的库上执行**。已有库的结构变更需要自行编写增量脚本，见 [升级与数据备份](../deploy/upgrade)。
+`init.sql` 开头会 `DROP TABLE IF EXISTS` 删除全部业务表后重建，**不要在已有数据的库上执行**。已有库按目标版本的升级清单依次执行增量脚本，见 [升级与数据备份](../deploy/upgrade)。
 :::
 
 工作流引擎的 `ACT_` 开头的表不在 `init.sql` 中，后端首次启动时由 Flowable 自动创建。

@@ -146,12 +146,14 @@ long total = TenantContext.callIgnore(() -> mapper.selectCount(null));
 
 **执行**：
 
-1. `TenantResetGuard` 标记租户正在初始化：同一租户不能并发执行，期间 `TokenService.createToken` 拒绝本租户登录（`framework.error.tenantResetting`），缓存前缀 `tenant:reset:`（已登记到缓存监控），最长 1 小时、结束时删除；
+1. `TenantResetGuard` 通过 `tenant:reset:{租户ID}` 获取有持有者标识的租约。初始化期间 `TokenService.createToken` 拒绝该企业登录。多个实例须共享 Redis，进程内缓存仅适合单实例。
 2. 让本租户除操作人以外的会话下线；
 3. 按 `@Order` 调用各模块的 `TenantDataCleaner`（下游模块在前：AI、BI、项目、客户、人事、财务、生产、供应链、仓库、流程、监控、系统）；
 4. 完成后清除本租户全部用户的权限缓存；结果（各表删除的行数、下线会话数、耗时）返回页面并记入操作日志（`@OperLog` 类型「清空」，密码隐藏），操作日志、登录日志本身不删除。
 
 不包在一个大事务中：每批（`TenantResetContext.BATCH`，2000 行）删除单独提交，避免大表长时间锁表、撑大回滚段；中途失败时重新执行即可从剩余的数据继续（删除是幂等的），多步写入的处理（门户账号、部门调整）各自一个事务。只删当前租户的行：SQL 自带 `tenant_id = 当前租户`，SaaS 模式下租户插件再追加一次，平台共享表、其他租户不受影响。
+
+初始租期 1 小时，后台每 10 分钟按持有者续期。`TenantResetContext` 在清理批次开始前再次校验，失去租约或无法确认所有权时停止后续清理，结束时只释放自己的租约。排查 `framework.error.tenantResetLeaseLost` 时先检查各节点的运行状态和缓存连通性，再核对已经提交的批次。不要在任务仍运行时强删缓存键。
 
 ### 模块实现 TenantDataCleaner
 

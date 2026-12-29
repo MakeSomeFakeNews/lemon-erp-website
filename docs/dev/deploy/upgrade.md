@@ -84,8 +84,8 @@ redis-cli -a 密码 del settings:all
 
 ### 拣货出库运费升级
 
-::: warning 仅适用于开发版
-[问题 #199](https://github.com/MakeSomeFakeNews/lemon-erp/issues/199) 的修复在 ERP 的 `dev` 分支，**v1.3.1 无需执行这次升级**。新安装直接使用对应数据库的最新初始化脚本。
+::: warning 适用版本
+拣货出库与物流发运的运费结算自 v1.4.0 起可用。旧库按目标版本选择下表中的脚本。新安装使用目标版本的初始化脚本。
 :::
 
 已有测试库更新到此版本时，先备份并暂停业务写入。选用与数据库匹配的脚本，执行成功后同步更新后端和前端。
@@ -99,8 +99,8 @@ redis-cli -a 密码 del settings:all
 
 ### 项目税率和库存属性升级
 
-::: info 仅限开发版
-适用于 ERP 的 `dev` 分支。v1.3.1 用户继续使用正式版时无需执行。新建空库使用对应数据库的最新初始化脚本即可。
+::: info 适用版本
+自 v1.4.0 起可用。已有库升级需按顺序应用本节脚本。新建空库使用对应数据库的初始化脚本。
 :::
 
 旧版数据库升级时，先备份并暂停写入。按当前数据库类型选择下表中的一列，执行尚未应用的脚本后，更新后端、Web 和小程序。若还没有应用[拣货出库运费升级](#拣货出库运费升级)，请先完成该步骤。
@@ -116,7 +116,7 @@ redis-cli -a 密码 del settings:all
 
 新建空库直接使用对应数据库的最新初始化脚本，不需要执行本节。
 
-先备份并暂停写入，完成上面几项升级后，执行当前数据库类型的脚本（只有一个），再更新后端、Web 和小程序，最后清空「用户权限」「字典数据」缓存。
+备份并暂停写入，先完成前面各版本的升级。下表是生产与质量模块的合并脚本。若升级到包含业务一致性修复的 `dev`，还要按照[下一节](#业务一致性升级)执行第二个脚本，再同步更新后端、Web 与小程序，清空「用户权限」和「字典数据」缓存。
 
 | 变更 | MySQL | PostgreSQL |
 | --- | --- | --- |
@@ -127,8 +127,46 @@ redis-cli -a 密码 del settings:all
 - 新菜单、按钮已按职责授权给内置角色，租户套餐中有对应原有页面（生产工单、设备维护、SPC 控制图等）的自动加入。**自定义角色**需要手工勾选，例如工人使用的角色要勾选「我的任务」「点检录入」；
 - 升级后，勾选了「来料检验」「完工需成品检验」的物料和需要首件检验的工序，会自动生成检验任务，质检员不用再手工新增；
 - 升级前的报工与检验单没有数量对应关系，第一次操作该工单时按先后顺序推定；送检数量多于报工时，优先按不合格的计算，撤销这些报工时请人工核对是哪一批；
-- 物料启用倒冲后，最后一次完工入库之后才报工报废的，报废耗用的倒冲物料不会自动扣减，需要盘点调整；
+- 倒冲物料在补报报废、改量或委外结清触发完工时补扣差额。升级前的历史消耗请核对领料单和库存；
 - MRP 运算弹窗默认改为**按周**计算，同一物料可能出现多行。需要和以前一样时选择「合并计算」。
+
+### 业务一致性升级
+
+::: warning 同一天的两个脚本有依赖
+新建空库使用目标版本的初始化脚本。已有库先做可恢复的备份，暂停写入，按[升级清单](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/README.md)从上往下执行尚未应用的脚本。**先执行 `production_quality`，再执行 `business_consistency`**。按字母排序会把这两个脚本排反。
+:::
+
+| 顺序 | MySQL | PostgreSQL |
+| --- | --- | --- |
+| 1 | [20261228_production_quality.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_production_quality.sql) | [20261228_production_quality.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_production_quality.sql) |
+| 2 | [20261228_business_consistency.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/20261228_business_consistency.sql) | [20261228_business_consistency.sql](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/postgresql/20261228_business_consistency.sql) |
+
+每列只选与目标库相符的一套。第二个脚本用连接内的临时表，请在同一连接完整执行并保存全部核对结果集。曾执行过早期开发版的库也要重跑最新版第二个脚本。执行中断先排查错误，再完整重跑，不能只执行最后几条语句。
+
+#### 升级后由谁核对
+
+| 负责人 | 核对清单和处理方式 |
+| --- | --- |
+| 采购、销售和财务 | `return_share_status` 为 0 是尚未处理的存量行，−1 是待核对，1 是已核对或新行。对照正式出入库、退货和改单，区分合同优惠与手工优惠。`DISPLAYED_SHARE_VERIFIED` 单独提示，不直接阻止交易 |
+| 订单管理员 | 对比 `qty_before_change` 和 `pricing_base_qty`，复核改价当时的履约金额。`REPLENISH_AMOUNT_UNKNOWN` 查原币金额，`REPLENISH_AMOUNT_EXCEEDED` 查已入账超额，`REPLENISH_ORDER_UNKNOWN` 查同秒发生的改价与退货先后，`REPLENISH_CHANGE_UNKNOWN` 查早期脚本是否误清未补余额。待补金额未知和退款优惠待核对是不同状态 |
+| 生产和质量 | 复核返工母单与拆分后代的产品、工单类型、自领用料、已消耗数量及母单缺失情况。含定量项目的方案允收数最多 199，修改后重录草稿。检验物料与工单产品不同的成品检验不能用于放行现产品 |
+| 仓库 | 核对序列号物料的小数冻结、旧来料退货和手工放行。旧记录没有逐笔退货依据时不能靠差额批量放行。同仓跨库位调拨的旧差异可能缺 `back_cost`，按明细和原流水核账 |
+| 财务与项目 | 核对已被单独删除的预收预付，原收付款单的核销仍有效，不能再次手工冲回。检查项目领料暂估和结转、工单材料跨期余额、FIFO 批次来源及成本核算顺序 |
+| 人事 | 缺少月份记录的旧草稿、审批中工资表会标记为考勤已变动。先撤回或驳回审批，再重新生成并核对保留的其他奖金、其他扣款和备注 |
+
+下面的只读查询列出尚未核对的退款优惠。结果为空也应保留脚本输出的其他核对清单。
+
+```sql
+SELECT tenant_id, order_id, id AS order_item_id, done_share,
+       return_share, return_share_status
+FROM scm_order_item
+WHERE return_share_status <> 1
+ORDER BY tenant_id, order_id, id;
+```
+
+退款优惠以订单币记录，只累计不补回的正式退款。核对前相关出入库、退货、重新计价和关单会受限。由账套管理员按租户、订单和行 ID 锁定并复核，在同一事务内记录依据、更新确认金额和状态。禁止用一条语句批量放开。各原因码、补回顺序及人工处理依据见[历史退款优惠核对](https://github.com/MakeSomeFakeNews/lemon-erp/blob/dev/sql/upgrade/README.md#历史退款优惠核对)。
+
+验收时在测试副本分别做一笔分批出入库与退货、一次检验草稿编辑确认、一次同仓调拨分批验收，并核对成本重算与项目月结。确认原有角色菜单、审批待办和工资草稿后再恢复业务写入。
 
 ### 取消反记账
 
@@ -186,12 +224,21 @@ redis-cli -a 密码 del settings:all
 | `20261215_price_discount_permission.sql` | 价格折扣、重量、产品类型、客户执行价有效期与业务权限（issue #160）：订单 / 出入库单明细的行折扣（`discount_rate`、`discount_amount`，出入库明细另有 `orig_price`）和表头行折扣合计 `line_discount`，出入库草稿明细的折扣；物料单位重量 `wms_material.weight`、产品类型 `product_type`（业务字典 `wms_product_type`，平台和已有租户各一份），订单 / 出入库明细重量和表头合计重量（**已有单据为 0，不回填**）；客户执行价开始 / 结束日期（已有的为空，即长期有效），去掉 客户 × 物料 唯一约束改为普通索引；系统字典「执行价有效状态」`scm_price_validity`，价格控制方式增加「需审批」；按钮权限：修改销售单价、修改销售折扣、允许低于最低售价、允许低于成本价、采购 / 销售订单反审核、四种进销存草稿删除，按已有权限（按权限标识关联）授权给角色和套餐以保持原有行为（有销售订单新增或销售出库新增的获得改价、改折扣，有订单审核的获得反审核，有出入库新增的获得草稿删除），角色编码 gm、admin 且有销售订单审核的加两个豁免权限。业务参数「低于成本价销售」不需要脚本（默认不控制）。可重复执行，与其他脚本没有依赖。**执行后清空「用户权限」「字典数据」缓存**（`login:perms:*`、`dict:*`），见 [开单取价 · 销售价格管控](../guide/pricing#销售价格管控)、用户手册 [折扣与销售价格管控](/manual/scm/price-control) |
 | `20261215_table_settings.sql` | 列表自定义（issue #160）：个人的列表设置（隐藏列、列宽、列顺序、自定义视图）保存到服务端 `sys_user_setting`（设置项标识 `table:页面标识`），设置项标识 `setting_key` 加长到 64 个字符。只修改列定义，可重复执行，与其他脚本没有依赖，不需要清空缓存。原来保存在各浏览器中的隐藏列在用户第一次打开页面时自动迁移，见 [界面设置 · 列表设置](../guide/ui-settings#列表设置)、用户手册 [列表自定义与视图](/manual/guide/table-views) |
 | `20261216_file_storage.sql` | 多种文件存储方式（对象存储）：新表 `sys_storage_config`（存储配置，平台级、所有租户共用，没有 `tenant_id`）；附件所在的存储 `sys_attachment.storage_id`（为空表示本地磁盘，已有附件都是本地磁盘），`storage_path` 的说明改为「本地为相对路径，对象存储为对象键」；菜单「系统管理 → 存储配置」（356，`sys:storage:list`，按钮 3560 ~ 3563：`add` / `edit` / `remove` / `migrate`），平台专属，只有超级管理员（拥有全部菜单）使用，不授给其他角色、不加入租户套餐。没有存储配置时仍使用本地磁盘，**不改变现有行为**。可重复执行，与其他脚本没有依赖。**执行后清空「用户权限」缓存**（`login:perms:*`）。可选的新环境变量 `LEMON_SECRET_KEY`（加密存储配置中的 SecretKey，为空时使用 `JWT_SECRET`），见 [生产环境部署 · 文件存储](./production#文件存储)、用户手册 [存储配置](/manual/system/storage) |
+| `20261217_ledger_note.sql` | 往来对账逐笔核对备注、对账快照及编辑权限，升级后清空用户权限缓存 |
+| `20261217_material_volume.sql` | 物料单位体积和运输估算 |
+| `20261217_pos.sql` | POS 销售及收款关联 |
+| `20261220_shipment_self.sql` | 现有 SELF 自提、自送承运商转内置 |
+| `20261223_delivery_freight.sql` | [拣货出库运费](#拣货出库运费升级) |
+| `20261224_project_tax.sql`、`20261224_material_stock.sql` | [项目税率和库存属性](#项目税率和库存属性升级) |
+| `20261226_sku_inherit.sql` | 多规格 SKU 补齐款式的品牌、产品类型、重量、体积，只填空值 |
+| `20261228_production_quality.sql` | [生产与质量](#生产与质量功能升级)，先执行 |
+| `20261228_business_consistency.sql` | [业务一致性及历史数据核对](#业务一致性升级)，后执行 |
 
 ::: tip 2026-12-15 的升级脚本
 同一天的 5 个脚本互不依赖，按文件名顺序执行即可：`20261215_customer_master.sql` → `20261215_doc_note.sql` → `20261215_hr_scheduled_change.sql` → `20261215_price_discount_permission.sql` → `20261215_table_settings.sql`。执行后在「系统监控 → 缓存监控」中清空「用户权限」「字典数据」缓存（Redis 中的 `login:perms:*`、`dict:*`）。`20261215_customer_master.sql` 会删除 CRM 客户中重复的地区、网站列，执行前请先备份。
 :::
 
-之后的变更按 `YYYYMMDD_名称.sql`（变更当天的日期）新增。升级时按文件名顺序执行**部署之后**新增的脚本：
+升级时按目标版本 `sql/upgrade/README.md` 的登记顺序执行部署后新增的脚本。同日脚本先检查依赖。以下是执行单个 MySQL 脚本的示例。
 
 ```bash
 mysqldump -uroot -p lemon_erp > lemon_erp_backup.sql          # 先备份

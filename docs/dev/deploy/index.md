@@ -46,7 +46,7 @@
 | 中文字体 | 服务器已安装中文字体（`fc-list :lang=zh` 有输出），启动日志中没有「服务器没有能显示中文的字体」的警告；打印一张单据确认 PDF 正常 |
 | 默认账号 | 修改 admin 密码，停用 test 账号 |
 | 参数设置 | 关闭「登录页显示演示账号」；按需开启登录验证码、密码策略、页面水印 |
-| 多实例 | 只在一个实例上开启定时任务，上传目录使用共享存储，缓存使用 Redis |
+| 多实例 | 共享数据库和 Redis，上传目录使用共享存储。定时任务按计划时刻认领，也可单独指定一个调度实例 |
 | 微信小程序（使用时） | HTTPS 已备案域名并在公众平台登记为服务器域名；后端设置 `LEMON_MINIAPP_APP_ID` / `LEMON_MINIAPP_APP_SECRET`，审批提醒另设模板 ID，见 [生产环境配置](./production#微信小程序) |
 | 智能（AI，使用时） | 后端能访问模型服务商的 HTTPS 接口（需要代理时用 JVM 参数）；Nginx 对 `/api/ai/` 关闭代理缓冲、读超时 300 秒；在「AI 设置」中设置每月 token 上限，只给需要的角色授权，见 [生产环境配置](./production#ai) |
 | 备份 | 配置数据库和文件目录的定期备份 |
@@ -59,6 +59,6 @@
 | [生产环境配置](./production) | prod 配置、环境变量、启动脚本、systemd 服务、JVM 参数 |
 | [Nginx 配置](./nginx) | 静态文件、反向代理、HTTPS、上传大小、真实 IP |
 | [Docker 部署](./docker) | 仓库自带的 Dockerfile、docker-compose 一键部署与镜像构建脚本 |
-| [PostgreSQL 17（开发版）](./postgresql) | 空库初始化、Docker Compose、存量 PostgreSQL 库升级及双库验证 |
+| [PostgreSQL 17](./postgresql) | 空库初始化、Docker Compose、存量 PostgreSQL 库升级及双库验证 |
 | [升级与数据备份](./upgrade) | 版本升级步骤、数据库与文件备份建议 |
 | [常见问题](./faq) | Flowable 表、`nullCatalogMeansCurrent`、`JWT_SECRET` 长度、`X-Forwarded-For`、ip2region 更新等 |

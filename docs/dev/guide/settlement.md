@@ -191,6 +191,8 @@ issue #50。收付款表单可以勾选该单位未冲抵完的预收 / 预付�
 
 `FinSettlementService.toAdvance` 在同一事务中调用 `FinAdvanceService.create(new AdvanceRequest(...))`：往来单位、日期、结算账户、结算方式与收付款单相同，金额为 `advance_amount`，外币时币种和汇率取收付款单的；备注为消息 `fin.text.overpaidAdvanceRemark`（按默认语言存库）。新预收预付单的 ID 回写 `fin_settlement.advance_id`。预收预付登记即生成 `ADVANCE` 凭证（借 银行 / 贷 预收账款），因此收付款凭证只包含核销部分。
 
+确认、删除、生成凭证前先锁定收付款单，重新读取状态、凭证和核销记录。多收多付转入的预收预付只允许随来源单撤销，单独删除抛出 `fin.error.advanceFromSettlement`。冲抵与删除都要锁预收预付主单，复核本位币与原币已用余额和冲抵明细。旧库转入记录已被删除时不补做一次反向核销，原收付款单仍是撤销入口。回归应同时检查来源单删除、冲抵后删除受阻和两种币别的剩余金额。
+
 ## 外币预收预付
 
 `fin_advance` 增加 `currency`、`exchange_rate`、`amount_fc`、`used_fc`：`amount` / `used_amount` 为本位币（原币 × 登记汇率），`AdvanceRequest.amount` 是原币，`exchangeRate` 为空时取 `ExchangeRateProvider.rate(币种, 日期)`。冲抵 `FinAdvanceService.apply`：

@@ -27,7 +27,7 @@ order: 1
 - 构建使用 Java 17 Toolchain，构建机需要安装 JDK 17；首次构建会下载 Gradle 9.7.1 和依赖，需要能访问 Maven Central（或在 `~/.gradle/init.gradle` 中配置镜像仓库）；
 - 单据打印依赖的 JasperReports 7.0.8、OpenPDF 1.3.43、ECJ 3.40.0 都从 Maven Central 下载（版本见 `gradle/libs.versions.toml`）：`jasperreports-pdf` 依赖的 OpenPDF 定制版只在 Jaspersoft 的私有仓库中，`lemon-system/build.gradle` 中已排除它并改用 Maven Central 上的 OpenPDF；`jasperreports-jdt` 自带的 ECJ 版本过旧、不支持 Java 17，另外引入了新版 ECJ。配置镜像仓库时不需要额外添加 Jaspersoft 仓库；
 - 编译参数带 `-parameters`（Spring MVC 依赖方法参数名），不要在 IDE 中用不带该参数的方式单独编译打包；
-- 版本号在 `gradle/build-logic/src/main/groovy/lemon.java-conventions.gradle` 中（`version = '0.0.1-SNAPSHOT'`），jar 文件名固定为 `lemon-erp.jar`。
+- 版本号在 `gradle/build-logic/src/main/groovy/lemon.java-conventions.gradle` 中（例如 `version = '1.4.1'`，以当前检出代码为准），jar 文件名固定为 `lemon-erp.jar`。
 
 配置文件 `application.yml`、`application-dev.yml`、`application-prod.yml` 都打包在 jar 中，部署时通过 `--spring.profiles.active=prod` 和环境变量提供生产配置，不需要修改 jar。也可以在 jar 同目录放置 `application-prod.yml` 或 `config/application-prod.yml` 覆盖（Spring Boot 外部配置的标准做法）。
 

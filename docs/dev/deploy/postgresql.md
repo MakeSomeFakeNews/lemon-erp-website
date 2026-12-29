@@ -2,17 +2,17 @@
 order: 4.5
 ---
 
-# PostgreSQL 17（开发版）
+# PostgreSQL 17
 
 ::: warning 适用版本
-本页适用于 [柠檬 ERP 的 `dev` 分支](https://github.com/MakeSomeFakeNews/lemon-erp/tree/dev)。正式版 v1.3.1 请使用 [MySQL](../start/env#mysql-8)。开发版也默认使用 MySQL，后端根据 `DB_URL` 选择数据库驱动、分页语法和工作流方言。
+适用于支持 PostgreSQL 的版本，包括 v1.4.1 和当前 `dev`。默认数据库为 [MySQL](../start/env#mysql-8)。后端根据 `DB_URL` 选择驱动、分页语法和工作流方言。
 :::
 
 **已有 MySQL 账套请勿直接切换连接。** 以下初始化步骤只适用于新建 PostgreSQL 空库，不会搬迁任何订单、凭证、工作流记录或附件。已经使用 PostgreSQL 的环境请跳到[增量升级](#已有-postgresql-库升级)。
 
 ## 生成初始化脚本
 
-从 ERP 的 `dev` 源码根目录执行以下命令，需要 Python 3.9 或更高版本。直接部署和 Docker Compose 部署都需要先完成这一步。
+从目标版本的 ERP 源码根目录执行以下命令，需要 Python 3.9 或更高版本。直接部署和 Docker Compose 部署都需要先完成这一步。
 
 ```bash
 python3 scripts/generate_postgresql.py > sql/init-postgresql.sql
@@ -61,6 +61,13 @@ docker compose -f docker-compose.yml -f docker-compose.postgresql.yml up -d --bu
 ## 已有 PostgreSQL 库升级
 
 先备份数据库与附件，并暂停业务写入。使用拥有业务表的账号，按日期执行 [PostgreSQL 增量脚本目录](https://github.com/MakeSomeFakeNews/lemon-erp/tree/dev/sql/upgrade/postgresql) 中尚未应用的变更。不要执行 `sql/upgrade/` 根目录中的 MySQL 脚本。
+
+升级到含业务一致性修复的 `dev` 时，按[升级顺序与核对清单](./upgrade#业务一致性升级)执行。生产与质量脚本在前，同日的业务一致性脚本在后。两个文件均取自 `sql/upgrade/postgresql/`，在项目根目录按需执行未应用的步骤。保留核对结果集。
+
+```bash
+psql -X -h localhost -U lemon -d lemon_erp -v ON_ERROR_STOP=1 -f sql/upgrade/postgresql/20261228_production_quality.sql
+psql -X -h localhost -U lemon -d lemon_erp -v ON_ERROR_STOP=1 -f sql/upgrade/postgresql/20261228_business_consistency.sql
+```
 
 例如，已有 PostgreSQL 测试库升级到支持[拣货出库运费](./upgrade#拣货出库运费升级)的版本时，在 ERP 项目根目录执行以下命令。
 

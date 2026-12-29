@@ -52,7 +52,7 @@ logging:
 | `LEMON_DEMO_ENABLED` | 否 | `false` | 是否开启演示模式（只能查看），见 [搭建演示环境](./demo) |
 | `LEMON_MINIAPP_APP_ID` / `LEMON_MINIAPP_APP_SECRET` | 否 | `wx0123456789abcdef` / `***` | 微信小程序的 AppID / AppSecret，不用小程序时不设置 |
 | `LEMON_MINIAPP_SUBSCRIBE_TEMPLATE_ID` | 否 | 公众平台中的模板 ID | 审批提醒的订阅消息模板，不设置时不推送 |
-| `LEMON_JOB_ENABLED` | 否 | `true` | 多实例部署时只在一个实例上为 true |
+| `LEMON_JOB_ENABLED` | 否 | `true` | 开启本机自动调度。关闭后仍可手工执行任务 |
 | `LEMON_AI_*` | 否 | `LEMON_AI_READTIMEOUT=180s` | 智能模块的超时、并发等参数（`lemon.ai.*`），一般不需要设置；模型和密钥在页面中配置，见下文「智能（AI）」 |
 | `SERVER_PORT` | 否 | `8080` | 后端端口 |
 | `TZ` | 建议 | `Asia/Shanghai` | 进程时区，影响 `LocalDate.now()`、定时任务的执行时间 |
@@ -197,7 +197,7 @@ fc-list :lang=zh
 | 缓存 | 必须使用 Redis（`lemon.cache.type=redis`），内存缓存不支持多实例 |
 | JWT 密钥 | 所有实例相同 |
 | 文件存储 | 使用本地磁盘时，`UPLOAD_PATH` 和附件目录挂载同一个共享存储（NFS 等）；或在「系统管理 → 存储配置」中改用对象存储，见下文「文件存储」 |
-| 定时任务 | 只在一个实例上 `LEMON_JOB_ENABLED=true`，其他实例为 `false`，否则任务会在每个实例上各执行一次 |
+| 定时任务 | 多个实例可以启用自动调度，共享数据库按计划时刻认领。若保留专用调度节点，其他实例设为 `false`。各实例统一时区和时钟，手工执行不走定时认领 |
 | 流程引擎 | Flowable 共用同一个数据库，多实例之间由引擎的乐观锁保证一致 |
 | 第三方集成 | 授权登录的 state（`im:state:`）和应用 access_token 在缓存中，发起授权与回调可能落在不同实例，必须使用 Redis |
 | 微信小程序 | 登录会话（`mp:session:`）和 access_token（`mp:token`）在缓存中，登录与选择租户、绑定可能落在不同实例，必须使用 Redis |
@@ -247,7 +247,6 @@ WHERE image_url LIKE '/api/files/%';
 4. 在「系统监控 → 缓存监控」中清空「登录会话」以外的相关缓存，然后抽查附件下载和图片显示。
 
 手工迁移同样不删除本地文件，确认无误后再清理。
-
 
 ## 第三方集成
 

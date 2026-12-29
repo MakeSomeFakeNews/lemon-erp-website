@@ -58,7 +58,7 @@ public void bindFreightBill(Long shipmentId, Long billId) {
 
 | 回写方法 | 所属模块 | 调用时机 |
 | --- | --- | --- |
-| `ScmShipmentService.bindFreightBill` / `bindFreightArBill` / `bindFreightIo`（仅开发版） | scm | fin 处理 `ShipmentShippedEvent` 后回写承运商应付、代垫运费应收或现付支出单 ID |
+| `ScmShipmentService.bindFreightBill` / `bindFreightArBill` / `bindFreightIo` | scm | fin 处理 `ShipmentShippedEvent` 后回写承运商应付、代垫运费应收或现付支出单 ID |
 | `ScmTradeDocService.bindFreightBill` | scm | fin 处理 `PurchaseFreightEvent` 生成采购运费应付单后 |
 | `ScmTradeDocService.bindFreight` | scm | fin 处理 `TradeFreightEvent` 生成承运商应付单、往来单位的运费单据、费用支出单后 |
 | `WmsStockDocService.bindFee` | wms | fin 处理 `TransferFeeEvent` 生成调拨费用的费用支出单 / 承运商应付单后 |
@@ -76,7 +76,7 @@ mapper XML 中跨模块的**只读** JOIN（报表、商务智能、首页统计
 | `OrderStatusChangedEvent` | scm | 订单反审核、关闭等状态变化 | mes 检查或关闭生产计划；scm 释放库存预留 |
 | `CustomerContactChangedEvent` | scm | 往来单位、CRM 客户表单、导入修改客户资料的联系人 / 联系电话（与保存同一事务） | crm 同步首要联系人（见[客户档案只有一份](#客户档案只有一份)） |
 | `OrderDeletedEvent` | scm | 草稿订单删除 | crm 商机解除对订单的引用；scm 报价、询价、请购解除引用 |
-| `ShipmentShippedEvent` | scm | 物流发运单首次发货且本次需结算运费 | fin 按[运费结算方式](#运费)生成承运商应付或开发版的现付支出单，客户承担时另生成代垫运费应收 |
+| `ShipmentShippedEvent` | scm | 物流发运单首次发货且本次需结算运费 | fin 按[运费结算方式](#运费)生成承运商应付或现付支出单，客户承担时另生成代垫运费应收 |
 | `PurchaseFreightEvent` | scm | 采购入库填写了运费 | fin 生成采购运费应付单（计入存货成本时借 存货，计入当期费用时借 采购运费科目 / 贷 应付账款），见[运费](#运费) |
 | `TradeFreightEvent` | scm | 销售出库、销售退货、采购退货填写了运费 | fin（`FinFreightService`）生成费用支出单（现付）或承运商应付单（月结），以及往来单位的代垫运费应收 / 红字应收 / 红字应付，见[运费](#运费) |
 | `TransferFeeEvent` | wms | 调拨单确认（调出）或冲销时有调拨费用 | fin（`FinTransferFeeService`）生成费用支出单（现付，类别「调拨费用」）或承运商应付单（月结），冲销时为红字单据，见[运费](#运费) |
@@ -202,6 +202,18 @@ flowchart LR
 - 组装拆卸单在仓库模块内完成：确认时在同一事务中生成并确认出入库单（出入库类型 `ASSEMBLY`，来源单号为组装拆卸单号），成本核算按子件成本结转成套件。
 - 销售提成的代码在 fin（统计销售出库、成本、收款核销），工资表由 hr 直接调用 `FinCommissionService.confirmedAmounts(期间)` 取已确认的提成（hr 依赖 fin，属于「下游调用上游」）。
 
+## 工资月份与考勤变动
+
+`HrPayrollLock` 先占用 `hr_payroll_month` 中相应账套的月份记录，再锁工资表。跨月业务按月份先后取得锁。生成草稿后打卡、补卡、节假日调整、已生效的请假或加班变化会标记 `attendance_changed`。移动节假日时同时检查原日期和新日期的月份，并重算相关考勤。确认及流程审批通过时复核标记，已变化则驳回本次操作，要求重算。
+
+- 重新计算按员工保留其他奖金、其他扣款与备注。单行调整在月份和工资表之后，用工资表 ID 与明细 ID 锁定原行。重算替换的旧行不能继续更新。
+- 工资表审批中、已确认或已发放时不能批准假勤或撤销已生效的申请。拒绝和撤回未生效的申请仍须释放额度。流程回调和普通审批共用月份校验，撤回流程按流程锁、月份锁的顺序执行。
+- 只允许已确认或已发放的工资表补生成计提凭证。按业务来源核对有效的计提凭证，已有发放凭证不代表已计提。旧草稿见[升级说明](../deploy/upgrade#业务一致性升级)。
+
+## 服务工单与下游单据
+
+`CrmTicketService` 在收费、领料、编辑和删除时锁定工单并复查状态。收费前检查来源应收，避免多次请求重复收费。已收费或领用备件的工单进入处理中，关联客户、产品和序列号不可替换，不能删除。联调时分别核对工单、来源应收和服务领用出库记录。
+
 ## 出入库单：直接开单、草稿、明细仓库与价格记忆
 
 采购入库 / 退货、销售出库 / 退货（`scm_trade_doc`，`ScmTradeDocService.create`）有两种录入方式，最终都走同一条「按订单出入库」的链路（`ScmTradeDocService.post`，保存即审核和[草稿审核](#草稿与审核)共用）。单据按订单明细录入，可拆成多个库位、批次；回写订单明细的已完成 / 已退货数量用条件更新，不会超收超发；单价取订单。保存即审核：出入库、生成应收应付，并记录审核人 `post_by` / 审核时间 `post_time`；审核后不能修改、删除，错误的单据通过退货冲回（没有反审核）：
@@ -259,14 +271,20 @@ flowchart LR
 - 明细按列保存（不存 JSON），详情一次 JOIN 带出物料、库位信息，表单直接回显；`source_doc_id` 记录退货引用的原出入库单（只用于回显），订单优惠、运费、业务员、整单优惠、补发标识都保存在草稿表头；
 - 登记到 `ScmRefMapper`，被草稿引用的物料、仓库、往来单位、承运商、用户、部门不能删除（提示「出入库草稿」）；
 - 保存时就占用单据号（`DocNoService.next`，与订单、仓库单据的草稿一致），审核后出入库单沿用这个单号；
-- **只校验结构**：引用订单时订单可见、明细属于该订单（物料取订单明细）；直接开单有往来单位、每行有物料；运费承担方式须符合单据种类（`normalizeFreight`），赠品只用于销售出库，直接开单的退货不能补发，订单优惠只用于引用订单的采购入库。库存、可入库数量，以及运费现付的付款账户、月结的承运商（`checkFreight`）等在审核时才校验，因为草稿本来就是「还没确认」的内容；运费的付给方式、付款账户保存在 `scm_trade_draft.freight_settle / freight_account_id`。合计金额按订单单价 / 录入单价估算（直接开单扣除整单优惠），列表标为「金额（估算）」；
+- 草稿保留运费结算方式和付款账户，审核时校验要求的必填项。直接开单按录入单价估算。引用订单的草稿调用统一[报价接口](../guide/order-discount#预览、保存与提交)，保存行报价和优惠，正式过账重新计算。
 - 草稿按制单人部门 + 制单人做数据权限（`DataScopes.require`），种类不符视为不存在（`scm.error.tradeDraftNotFound`）。
 
 **审核复用原有出入库流程**：`POST /scm/{kind}/drafts/{id}/post`（权限 `scm:{kind}:post`；带请求体时先按其修改草稿，需同时有新增权限）调用 `ScmTradeDraftService.post`，在一个事务中：
 
-1. 先条件删除草稿（`deleteById` 返回 0 说明已被审核或删除，抛 `scm.error.tradeDraftNotFound`），并发审核同一张草稿只有一个成功；
+1. 先按数据权限查询，再用 `selectForUpdate` 锁定草稿并检查 `revision`。带请求体的审核先保存更改，然后读取明细并条件删除草稿。并发审核只有一次能成功。
 2. 把草稿还原为 `TradeDocRequest`，调用与保存即审核相同的 `ScmTradeDocService.post(kind, req, origin)`。库存、信用额度、限价、促销、可入库数量、订单优惠都按审核当时的数据校验，任一项失败整体回滚，草稿保持不变。所以库存、应收应付、成本、凭证的规则只有一套；
 3. `Origin(docNo, createBy, deptId)` 让出入库单沿用草稿的单据号、制单人、制单部门（数据权限不变），审核人 `post_by` 为当前用户、`post_time` 为审核时间（详情显示「审核」行；升级前的单据回填为制单人、创建时间）。直接开单的销售出库没有指定业务员时取客户负责人，没有负责人时取草稿制单人，不取审核人。
+
+**客户端版本约定**
+
+- `PUT /scm/{kind}/drafts/{id}` 在正文传详情中的 `revision`。带正文审核时可在正文或查询参数中传版本，若双方都传则必须一致。兼容旧客户端，覆盖式请求缺版本按初始版本 0 处理。
+- 列表不带正文审核使用 `POST /scm/{kind}/drafts/{id}/post?revision=…`。不传版本时服务端仍对比加锁前后读取的版本。列表审核校验已保存报价，带正文审核按提交内容复核。旧客户端提交原草稿但缺少 `quotedAmount` 时，先锁订单并按原明细复核已存报价。
+- `tradeDraftChanged` 提示重新加载草稿。`tradeDraftAmountChanged` 或 `tradeLineAmountChanged` 要求重新确认报价。不得用自动重试覆盖用户尚未核对的修改。
 
 **权限**：`scm:{purchaseIn,purchaseReturn,salesOut,salesReturn}:post`（菜单 1411 / 1421 / 1441 / 1451），内置角色中采购员（采购两种）、仓库管理员、会计有。保存、修改、删除草稿用新增权限；开启草稿后直接「保存并审核」（`POST /scm/{kind}`，`ScmTradeDocController` 中判断）也需要审核权限，否则抛 `scm.error.noPermissionPostTrade`；只有审核权限的人可以审核草稿但不能改内容。关闭时保存即审核、只需新增权限（与原来一致），不能新建草稿（`scm.error.tradeDraftDisabled`），已有草稿仍可修改、审核、删除。
 
@@ -314,12 +332,12 @@ issue #160。
 
 issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结数 >= 扣减数`，并发下不会超卖），移动加权平均在数量不大于 0 时把金额清零（负库存后再入库会抬高均价），批次 / 序列号要求出库前在库，可用量、预留、盘点、库龄（先进先出）、收发存和月末成本核算都以库存不为负为前提，逐处改造的风险超过收益。需要先发货后补单的场景用：订单的可承诺量（ATP）和库存预留、发货通知、补货建议，或先做其他入库（暂估）再出库。
 
-### 库存属性与销售制证（开发版）
+### 库存属性与销售制证
 
-以下变更适用于 ERP 的 `dev` 分支。已有环境请先阅读[数据库升级说明](../deploy/upgrade#项目税率和库存属性升级)。
+以下功能已包含在 v1.4.1。已有环境请先阅读[数据库升级说明](../deploy/upgrade#项目税率和库存属性升级)。
 
 - [项目税率](../../manual/pm/project#项目税率从哪里来)由 `PmProjectService` 按手工值、关联订单的发票类型税率、租户默认税率的顺序确定。显式的 0% 有效。编辑时未传金额或税率会保留项目原值。
-- [服务收费](../../manual/crm/ticket#服务收费)调用 `POST /crm/ticket/{id}/charge`。开发版中，省略 `taxRate` 或传 `null` 时读取当前账套的 `scm.defaultTaxRate`。显式传入的值优先，包括 0。税率以百分数表示，1 表示 1%。
+- [服务收费](../../manual/crm/ticket#服务收费)调用 `POST /crm/ticket/{id}/charge`。省略 `taxRate` 或传 `null` 时读取当前账套的 `scm.defaultTaxRate`。显式传入的值优先，包括 0。税率以百分数表示，1 表示 1%。
 - [非库存型销售](../../manual/scm/sales-out#非库存型服务销售)沿用 `isVirtual` 标识，`1` 表示非库存型，`0` 表示库存型。`productType` 仅做业务分类。销售金额和应收包含全部明细，只有库存型明细参与预留与仓库单据。纯服务销售的 `wmsDocId` 为空。
 - [应收应付制证](../../manual/fin/ar-ap#生成凭证)可先请求 `GET /fin/bill/{kind}/voucher/preview/{ids}`，其中 `kind` 为 `ar` 或 `ap`，多个单据 ID 用英文逗号隔开。预览与制证共用权限、科目选择和分录合并规则。每张单据返回 `billId`、`billNo` 和 `entries`。确认时服务端重新计算并写入凭证。
 
@@ -327,20 +345,15 @@ issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结�
 
 运费可以在发运单和四种出入库单上登记，承担方用系统字典 `scm_freight_bearer`（`scm/model/FreightBearer`：`COMPANY` 本公司承担、`CUSTOMER` 客户承担（代垫）、`SUPPLIER` 供应商代垫；退货单中往来单位一方的取值按单据种类表示代垫方向，界面按单据种类显示名称，没有新增取值）。所有运费都不是销售收入、只记一次：
 
-**发运单（v1.3.1）**　开发版请看[拣货出库与发运结算](#拣货出库与发运结算-开发版)。
-
-`scm_shipment.freight_bearer`（`COMPANY` / `CUSTOMER`，默认 `COMPANY`）。首次发货且运费大于 0、指定了承运商或客户承担时，`ScmShipmentService` 发布 `ShipmentShippedEvent(…, customerId, bearer)`，`FinBillService.onShipmentShipped` 在同一事务中：
-
-- 指定了承运商时生成承运商应付单（来源 `SHIPMENT`），费用科目本公司承担取 `AccountRole.SALES_FREIGHT`（默认 6601）、客户承担取 `FREIGHT_ADVANCE`（默认 1221 其他应收款），凭证 借 该科目 / 贷 应付账款，回写 `bindFreightBill`；
-- 客户承担时另生成客户的代垫运费应收单（来源 `SHIPMENT`，不含税），凭证 借 应收账款 / 贷 代垫运费，与应付侧借记的代垫运费相抵，不是销售收入、不影响毛利，回写 `ScmShipmentService.bindFreightArBill`（`scm_shipment.freight_ar_bill_id`）。
+发运单补录正数运费时，`ScmShipmentService.prepareFreight` 校验结算方式。现付要有付款账户，月结要有运费结算供应商。发货首次产生费用时发布 `ShipmentShippedEvent`，由财务模块关联支出单或承运商应付单。客户承担时另生成代垫运费应收，计入代垫科目，不增加销售收入。
 
 已生成任一单据后不能再修改运费、承担方和承运商（前端 `billed`，后端比较旧值）。
 
 **运费只记一次**（issue #72）：销售出库单已登记运费时，发运单带出出库单的运费、承担方和承运商（`ScmShipment.freightOnDoc`，只读，新建、修改时忽略请求中的运费字段，`checkFreight` 不再校验），发货时不发布运费事件（出库单审核时已生成运费单据），前端表单和详情提示「运费已在销售出库单 … 登记」；出库单没有运费时在发运单上填写，首次发货生成运费单据（与原来一致）。
 
-### 拣货出库与发运结算（开发版）
+### 拣货出库与发运结算
 
-以下字段和行为适用于 [#199](https://github.com/MakeSomeFakeNews/lemon-erp/issues/199) 对应的 `dev` 分支。升级前先查看[数据库变更](../deploy/upgrade#拣货出库运费升级)。
+以下字段和行为适用于 [#199](https://github.com/MakeSomeFakeNews/lemon-erp/issues/199) 对应的发运流程。升级前先查看[数据库变更](../deploy/upgrade#拣货出库运费升级)。
 
 销售订单的 `freightSettle` 仅记录结算偏好。销售出库优先使用本次提交的方式，未传时读取订单设置。有运费但两处均未指定时，出库按 `CASH` 处理。销售出库草稿保留该选择。出库未登记金额时，已有结算偏好会保留到后续发运。
 
@@ -357,7 +370,7 @@ issue #160 评估后**不支持**：库存扣减是条件更新（`qty - 冻结�
 出库已记费时，发运单只读带出，发货时不再结算。若在发运单上补录，首次发货时由 `ShipmentShippedEvent` 传递 `settle` 和 `accountId`。
 
 - 现付由 `FinFreightService.onShipmentCashFreight` 生成待确认支出单，回写 `scm_shipment.freight_io_id`。即使传了承运商，也不生成应付。
-- 月结由 `FinBillService.onShipmentShipped` 生成承运商应付。发运单没有指定或继承结算方式时，运费大于 0 且已选择运费结算供应商会自动带出并保存月结。历史发运单已有承运商应付单而结算方式为空时按月结回显。
+- 月结由 `FinBillService.onShipmentShipped` 生成承运商应付。新建发运单未继承结算方式且有正数运费时，前端默认现付。选供应商不会切换结算方式，接口不能靠供应商字段推断月结。历史发运单已有承运商应付单而结算方式为空时按月结回显。
 - 客户承担时另生成代垫运费应收。上述写入与发货处于同一事务，任一失败即回滚。重复提交和异常后继续运输都不会重复记费。
 
 ### 出入库单运费
@@ -430,7 +443,7 @@ Long expense = accountRules.accountId(AccountRole.SALARY_EXPENSE, positionCatego
 
 ## 存货计价
 
-成本核算按物料上设置的计价方法（`wms/model/CostMethod`）计算出库成本。代码在 `fin/service/cost`：`FinCostService` 只做期间校验、编排和保存，取数 `CostSourceLoader`（查询结果转为强类型的 `CostSource`），计算 `CostCalculator`（纯计算，不依赖 Spring），凭证 `CostVoucherWriter`；填写了收发类别的其他出入库按「数量 × 本期单价」拆出，按类别的对方科目生成凭证。
+成本核算按物料上设置的计价方法（`wms/model/CostMethod`）计算出库成本。代码在 `fin/service/cost`：`FinCostService` 只做期间校验、编排和保存，取数 `CostSourceLoader`（查询结果转为强类型的 `CostSource`），计算 `CostCalculator`（纯计算，不依赖 Spring），凭证 `CostVoucherWriter`；填写了收发类别的其他出入库按核算金额拆出，逐笔计价的分类入库包含红字与重估。对方科目按收发类别确定。
 
 | 计价方法 | 说明 |
 | --- | --- |
@@ -438,7 +451,7 @@ Long expense = accountRules.accountId(AccountRole.SALARY_EXPENSE, positionCatego
 | `MOVING` 移动加权平均 | 按出入库发生顺序逐笔计价（`cost/MovingValuation`），每次入库后重算平均单价 |
 | `FIFO` 先进先出 | 按发生顺序逐笔计价（`cost/FifoValuation`），出库先消耗最早的批次；期末结存批次保存在 `fin_cost_layer`，作为下一期的期初批次 |
 
-逐笔计价的两种方法共用 `Valuation` 接口（按金额入库、按当前成本入库、出库、采购退货冲减、期末结存）。逐笔计价得到期末结存后，本期出库总成本 = 期初 + 本期入库 − 期末结存，再按数量分摊到生产领用、销售、其他出库，因此凭证、工单材料成本与月末加权的处理方式一致。修改计价方法从下一次核算生效；撤销核算时一并删除当期的先进先出批次。
+移动加权与先进先出共用 `Valuation`。通常按数量分摊本期出库总成本，净退回或数量相抵但金额不等时按去向保留实际金额。清仓、退货价差、工单在产品与项目回写的口径见[月末成本、期间控制与项目月结](../guide/cost-closing)。
 
 ## 多实现的扩展接口
 

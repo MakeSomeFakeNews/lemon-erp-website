@@ -21,7 +21,7 @@ WHERE id = #{id} AND status IN ('RELEASED', 'STARTED')
   AND finished_qty > 0 AND finished_qty + scrap_qty >= qty
 ```
 
-即**已有完工入库**且 **完工 + 报工报废 ≥ 工单数量**（完工满数量是它的特例）。只有报废、没有完工入库的工单不自动完工，需要关闭（在制品损失）。三个入口都会检查：
+即**已有完工入库**且 **完工 + 报工报废 ≥ 工单数量**（完工满数量是它的特例）。只有报废、没有完工入库的工单不自动完工，需要关闭（在制品损失）。主要检查入口如下。工序委外结清时也会检查是否完工。
 
 | 入口 | 调用 | 成本处理 |
 | --- | --- | --- |
@@ -29,11 +29,13 @@ WHERE id = #{id} AND status IN ('RELEASED', 'STARTED')
 | 报工有报废（`WoReportService.report`） | `completeIfDone` | 不经完工入库而完工：`MesStockCosts.applyClose` 把未转入产品的成本按关闭规则追加到已完工产品，写 `close_cost` / `close_stock_cost` |
 | 改量（`WoChangeService.changeQty`） | `completeIfDone` | 同上 |
 
-`markCompleted` 改为已完工时，在同一事务中同步发布 `WorkOrderCompletedEvent(woId)`（`mes/model`），三个入口都会走到这里。`MesSupplementService.onWorkOrderCompleted` 监听该事件，与工单关闭（`WorkOrderClosedEvent`）共用 `cancelActive`：审批中、待发料的补料申请改为已撤销，审批中且流程仍在运行的同时 `flowApi.cancel` 撤销审批流程（撤销意见「工单已完工」，存库保持中文）；已发料的不受影响。
+`markCompleted` 改为已完工时，在同一事务中同步发布 `WorkOrderCompletedEvent(woId)`（`mes/model`），完工入口共用该事件。`MesSupplementService.onWorkOrderCompleted` 监听该事件，与工单关闭（`WorkOrderClosedEvent`）共用 `cancelActive`：审批中、待发料的补料申请改为已撤销，审批中且流程仍在运行的同时 `flowApi.cancel` 撤销审批流程（撤销意见「工单已完工」，存库保持中文）；已发料的不受影响。
 
 `markCompleted` 返回是否由本次改为已完工，之后照旧检查生产计划：计划下全部工单的**完工数量**达到计划数量时计划关闭——报废不算完成计划。前端 `WoDetail.vue` 对已完工工单的 `close_cost` 显示为「完工补转成本」（已关闭的仍为「关闭转出成本」）。
 
 ### 已完工工单的报废入库
+
+完工量和报工报废量在工单锁内复核，两者之和不能超过当前工单数量。最后一次入库以后才补报的报废，若触发完工，先补扣[倒冲物料](./production#倒冲)再转成本，避免遗漏或重复计入领料。
 
 报废入库原来要求工单可执行（`getExecutable`），现在走 `MesWorkOrderService.getScrapReceivable`：已下达、生产中，或**已完工**的工单都可以报废入库（累计仍不超过报工报废数）。前端 `WoDetail.vue` 在已完工且「报工报废 > 已报废入库」时显示「报废入库」按钮。
 
